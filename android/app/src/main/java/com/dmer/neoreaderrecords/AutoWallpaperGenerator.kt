@@ -3534,6 +3534,7 @@ object AutoWallpaperGenerator {
         val label = when {
             upper.startsWith("A") -> "A"
             upper.startsWith("W") -> "W"
+            upper.startsWith("K") -> "K"
             else -> "M"
         }
         val radius = (11f * gs).coerceAtLeast(9f)
