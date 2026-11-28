@@ -77,6 +77,14 @@ class KOReaderAutoRefreshTest {
         assertEquals(2, saves); assertEquals(inputSignature, prefs().getString(KOReaderAutoRefresh.LAST_SIGNATURE, ""))
     }
 
+    @Test fun removedWallpaperIsRebuiltEvenWhenReadingDataDidNotChange() {
+        engine().run("screen_off", "test")
+        assertTrue(output.delete())
+        time += 1000
+        engine().run("user_present_prewarm", "test")
+        assertEquals(2, saves); assertTrue(output.isFile)
+    }
+
     @Test fun disabledWrongSourceAndUnrelatedOnyxEventsNeverBuild() {
         prefs().edit().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false).commit()
         engine().run("screen_off", "test")
