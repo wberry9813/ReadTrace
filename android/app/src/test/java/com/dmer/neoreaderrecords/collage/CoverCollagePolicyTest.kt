@@ -21,6 +21,42 @@ class CoverCollagePolicyTest {
         assertEquals(2, CoverCollagePolicy.deduplicate(listOf(book("NEO", "a", author = null), book("WEREAD", "b", author = null))).size)
         assertEquals(3, CoverCollagePolicy.deduplicate(listOf(book("NEO", "a"), book("NEO", "b"), book("WEREAD", "c"))).size)
     }
+    @Test fun countHasAnIndependentDefaultAndSafeBounds() {
+        assertEquals(20, CollageRequest("DURATION", 0, 100, 1264, 1680).maxBooks)
+        assertEquals(1, CoverCollagePolicy.count(0))
+        assertEquals(60, CoverCollagePolicy.count(999))
+    }
+    @Test fun mostRecentAvailableCoversFillTheQuotaWithoutPreparingOlderExtras() {
+        val books = (1..30).map { book("NEO", "$it", "作品$it").copy(lastReadAt = 1000L - it) }.reversed()
+        val attempted = mutableListOf<Int>()
+        val positions = mutableListOf<Int>()
+        val selected = CoverCollagePolicy.prepareNewest(books, 20) { b, position ->
+            val id = b.id.toInt(); attempted += id
+            if (id <= 3) null else { positions += position; id }
+        }
+        assertEquals((4..23).toList(), selected.covers)
+        assertEquals((1..23).toList(), attempted)
+        assertEquals((0..19).toList(), positions)
+        assertEquals(23, selected.attempted)
+    }
+    @Test fun fewerAvailableCoversOrAllMissingReturnOnlyActualPreparedImages() {
+        val books = (1..5).map { book("NEO", "$it", "作品$it") }
+        val few = CoverCollagePolicy.prepareNewest(books, 20) { b, _ -> b.id.takeIf { it.toInt() <= 2 } }
+        assertEquals(listOf("1", "2"), few.covers)
+        assertEquals(5, few.attempted)
+        val none = CoverCollagePolicy.prepareNewest<String>(books, 20) { _, _ -> null }
+        assertTrue(none.covers.isEmpty()); assertEquals(5, none.attempted)
+    }
+    @Test fun tiedReadTimesUseStableSourceAndIdentityOrdering() {
+        val books = listOf(book("WEREAD", "a"), book("NEO", "b"), book("NEO", "a"))
+        fun selected(input: List<CollageBook>) = CoverCollagePolicy.prepareNewest(input, 2) { b, _ -> "${b.source}:${b.id}" }.covers
+        assertEquals(listOf("NEO:a", "NEO:b"), selected(books))
+        assertEquals(selected(books), selected(books.reversed()))
+    }
+    @Test fun latestRepeatedOrCrossSourceReadTimeSurvivesDeduplication() {
+        val sameBook = listOf(book("NEO", "a").copy(lastReadAt = 100), book("NEO", "a").copy(lastReadAt = 500), book("WEREAD", "b").copy(lastReadAt = 700))
+        assertEquals(700L, CoverCollagePolicy.deduplicate(sameBook).single().lastReadAt)
+    }
     @Test fun estimatedHistoryAndMonthlyRankingDoNotBecomeEvidenceForAShortPeriod() {
         assertFalse(CoverCollagePolicy.confirmedDaily("ESTIMATED"))
         assertFalse(CoverCollagePolicy.confirmedDaily("MONTHLY_RANKING"))

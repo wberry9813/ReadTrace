@@ -28,4 +28,19 @@ class CoverCollageRuntimeTest {
             assertTrue(AutoRefreshConfig.isEnabled(context))
         }
     }
+    @Test fun collageCountIsIndependentOfStatisticsTopNAndSurvivesTypeChanges() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().putString("period_mode", "LAST_30_DAYS").putInt("top_n", 5).commit()
+        assertEquals(20, AutoWallpaperGenerator.collageRequest(context).maxBooks)
+        prefs.edit().putInt(CoverCollagePolicy.COUNT_PREF, 37).commit()
+        for (mode in listOf("COLLAGE", "STATS", "CALENDAR", "COLLAGE")) {
+            prefs.edit().putString("wallpaper_mode", mode).commit()
+            assertEquals(37, AutoWallpaperGenerator.collageRequest(context).maxBooks)
+            assertEquals(5, prefs.getInt("top_n", 0))
+        }
+        prefs.edit().putInt(CoverCollagePolicy.COUNT_PREF, 1000).commit()
+        assertEquals(60, AutoWallpaperGenerator.collageRequest(context).maxBooks)
+    }
+
 }
