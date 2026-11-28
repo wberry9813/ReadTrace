@@ -12,12 +12,17 @@ object AutoRefreshScheduler {
 
     fun reschedule(context: Context) {
         cancelDaily(context)
+        if (context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE).getString("source_mode", "") == "KOREADER") {
+            com.dmer.neoreaderrecords.koreader.KOReaderDailyScheduler.reschedule(context)
+            return
+        }
         if (!AutoRefreshConfig.isEnabled(context)) return
         if (AutoRefreshConfig.mode(context) != AutoRefreshConfig.MODE_DAILY) return
         scheduleDaily(context, AutoRefreshConfig.dailyTime(context))
     }
 
     fun cancelDaily(context: Context) {
+        com.dmer.neoreaderrecords.koreader.KOReaderDailyScheduler.cancel(context)
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pi = dailyPendingIntent(context, PendingIntent.FLAG_NO_CREATE) ?: return
         am.cancel(pi)

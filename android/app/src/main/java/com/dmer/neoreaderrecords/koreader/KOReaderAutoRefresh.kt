@@ -63,7 +63,8 @@ internal object KOReaderAutoRefresh {
         val trigger = if (mode == AutoRefreshConfig.MODE_SCREEN_OFF) "熄屏读取，亮屏/解锁补读" else "每日${AutoRefreshConfig.dailyTime(context)}"
         val error = p.getString(LAST_ERROR, "").orEmpty()
         return "KOReader自动状态：${if (enabled) trigger else "已关闭"}\n最近成功：$time（${p.getString(LAST_REASON, "暂无")}）\n最近检查：$state" +
-            if (error.isBlank()) "" else "\n说明：$error"
+            (if (error.isBlank()) "" else "\n说明：$error") +
+            KOReaderDailyScheduler.statusText(context).let { if (it.isBlank()) "" else "\n$it" }
     }
 }
 

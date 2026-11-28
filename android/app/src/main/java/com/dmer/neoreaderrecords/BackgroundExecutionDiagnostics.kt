@@ -48,7 +48,7 @@ internal object BackgroundExecutionDiagnostics {
             appendLine()
             appendLine("若系统设置已选无限制，这里仍显示受限，可能存在残留后台限制，请保留诊断结果反馈。")
             appendLine()
-            append("本检查不代表定时已注册或一定执行。每日模式使用系统非精确定时，允许延后；深度休眠、系统冻结或后台限制仍可能阻止执行。")
+            append("本检查不代表定时已注册或一定执行。KOReader 在系统允许时请求独立每日定时，否则不安排并提示原因；其它来源沿用系统非精确定时，可能延后。深度休眠、系统冻结或后台限制仍可能阻止执行。")
         }
         AutoRefreshLog.i(activity, "Background check restricted=$restricted batteryExempt=$exempt exactAllowed=$exact")
         AlertDialog.Builder(activity)

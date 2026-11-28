@@ -2089,7 +2089,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAutoRefreshHint() {
         if (::sourceGroup.isInitialized && sourceGroup.checkedRadioButtonId == 1006) {
-            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日模式由系统调度，可能延后。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
+            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日使用独立定时，需系统允许后台与定时，是否安排请看下方状态。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
             return
         }
         val mode = if (::autoModeGroup.isInitialized && autoModeGroup.checkedRadioButtonId == 8002) "熄屏触发" else "每日定时"
