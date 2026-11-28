@@ -1318,7 +1318,7 @@ class MainActivity : ComponentActivity() {
         val yAxisNames = listOf(YAxisMode.AUTO.name, YAxisMode.FIXED.name)
         yAxisModeGroup = makeRadioGroup(yAxisOptions, selectedId(prefs.getString("y_axis_mode", YAxisMode.AUTO.name) ?: YAxisMode.AUTO.name, 7101, yAxisOptions, yAxisNames), RadioGroup.HORIZONTAL)
 
-        val autoOptions = listOf(8001 to "每日定时一次（推荐）\n省电，适合稳定更新", 8002 to "熄屏触发\n更及时，但更耗电")
+        val autoOptions = listOf(8001 to "每日自动刷新\n系统调度，可能延后", 8002 to "熄屏触发\n更及时，但更耗电")
         val autoNames = listOf(AutoRefreshConfig.MODE_DAILY, AutoRefreshConfig.MODE_SCREEN_OFF)
         autoModeGroup = makeRadioGroup(autoOptions, selectedId(prefs.getString(AutoRefreshConfig.KEY_AUTO_MODE, AutoRefreshConfig.MODE_DAILY) ?: AutoRefreshConfig.MODE_DAILY, 8001, autoOptions, autoNames))
 
@@ -1489,6 +1489,7 @@ class MainActivity : ComponentActivity() {
         val autoToggleRow = bindToggle("启用自动刷新与自动覆盖保存", autoRefreshCheck)
         addHint("说明：开启后 App 会按自动模式覆盖保存同一张壁纸图片。")
         val autoModeSegment = bindSegmented("自动刷新模式", autoModeGroup, autoOptions, isVertical = true)
+        addHint("每日模式由系统安排执行，休眠时可能推迟，不保证准点；后台受限时可能无法执行，可用下方入口检查。")
         val autoDailyRow = bindInputRow("每日执行时间", { normalizeDailyTime(autoDailyTimeInput.text.toString()) }) { openDailyTimePicker() }.first
         val autoDailyValue = autoDailyRow.getChildAt(1) as TextView
         autoDailyTimeInput.addTextChangedListener(object : TextWatcher {
@@ -2088,7 +2089,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAutoRefreshHint() {
         if (::sourceGroup.isInitialized && sourceGroup.checkedRadioButtonId == 1006) {
-            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日模式按设定时间执行。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
+            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日模式由系统调度，可能延后。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
             return
         }
         val mode = if (::autoModeGroup.isInitialized && autoModeGroup.checkedRadioButtonId == 8002) "熄屏触发" else "每日定时"
