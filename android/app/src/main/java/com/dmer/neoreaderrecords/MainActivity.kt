@@ -2081,8 +2081,8 @@ class MainActivity : ComponentActivity() {
             autoDailyTimeInput.setSelection(dailyTime.length)
         }
         updateAutoRefreshHint()
-        updateAutoRuntimeState()
         AutoRefreshScheduler.reschedule(this)
+        updateAutoRuntimeState()
         AutoRefreshRuntime.sync(this)
         AutoRefreshLog.i(this, "auto settings updated: enabled=$isEnabled mode=$mode dailyTime=$dailyTime minInterval=$minInterval")
     }
@@ -2135,6 +2135,7 @@ class MainActivity : ComponentActivity() {
             "按每日定时运行（$dailyTime）"
         }
         autoStateText.text = "自动状态：$runtimeHint\n最近触发：$lastTime（$lastReason）\n当前参数：模式=$mode，定时=$dailyTime，熄屏间隔=${minInterval}分钟"
+        DailyRefreshScheduler.statusText(this).let { if (it.isNotBlank()) autoStateText.append("\n$it") }
     }
 
     private fun updateReleaseStatusFromCache() {

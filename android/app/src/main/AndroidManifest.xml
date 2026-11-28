@@ -59,6 +59,13 @@
         <receiver
             android:name=".AutoRefreshAlarmReceiver"
             android:exported="false" />
+        <receiver android:name=".DailyRefreshClockReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".ScreenOffReceiver"

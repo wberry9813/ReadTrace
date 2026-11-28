@@ -119,15 +119,16 @@ class KOReaderDailySchedulerTest {
         oldClocksUnchanged()
     }
 
-    @Test fun existingSourcesRetainOriginalRepeatingAlarmAndSwitchingCancelsKoReaderPlan() {
+    @Test fun otherSourcesUseOriginalReceiverWithExactDailyAlarmAndCancelKoReaderPlan() {
         AutoRefreshScheduler.reschedule(context)
         assertEquals(KOReaderDailyAlarmReceiver::class.java.name, pending().component?.className)
         for (source in listOf("DURATION", "WEREAD", "MIXED")) {
             prefs().edit().putString("source_mode", source).commit()
             AutoRefreshScheduler.reschedule(context)
             val alarm = alarms().single()
-            assertEquals(AlarmManager.INTERVAL_DAY, alarm.interval)
-            assertFalse(alarm.allowWhileIdle)
+            assertEquals(0L, alarm.interval)
+            assertEquals(0L, alarm.windowLengthMs)
+            assertTrue(alarm.allowWhileIdle)
             assertEquals(AutoRefreshAlarmReceiver::class.java.name, pending().component?.className)
             assertEquals(0L, prefs().getLong(KOReaderDailyScheduler.NEXT, -1L))
         }
