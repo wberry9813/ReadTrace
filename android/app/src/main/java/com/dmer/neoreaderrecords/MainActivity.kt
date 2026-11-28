@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var periodGroup: RadioGroup
     private lateinit var progressModeGroup: RadioGroup
     private lateinit var readingFilterGroup: RadioGroup
+    private lateinit var koreaderReadingFilterGroup: RadioGroup
     private lateinit var timeUnitGroup: RadioGroup
     private lateinit var wallpaperModeGroup: RadioGroup
     private lateinit var statsTemplateGroup: RadioGroup
@@ -1253,6 +1254,8 @@ class MainActivity : ComponentActivity() {
         val readingFilterOptions = listOf(6001 to "全部\n不按状态过滤", 6002 to "仅在读\n只显示没读完", 6003 to "仅已读完\n只显示已完成")
         val readingFilterNames = listOf(ReadingFilterMode.ALL.name, ReadingFilterMode.READING_ONLY.name, ReadingFilterMode.FINISHED_ONLY.name)
         readingFilterGroup = makeRadioGroup(readingFilterOptions, selectedId(prefs.getString("reading_filter_mode", ReadingFilterMode.ALL.name) ?: ReadingFilterMode.ALL.name, 6001, readingFilterOptions, readingFilterNames), RadioGroup.HORIZONTAL)
+        val koreaderFilterOptions = readingFilterOptions.map { (id, label) -> id + 600 to label }
+        koreaderReadingFilterGroup = makeRadioGroup(koreaderFilterOptions, selectedId(prefs.getString("koreader_reading_filter_mode", "ALL") ?: "ALL", 6601, koreaderFilterOptions, readingFilterNames), RadioGroup.HORIZONTAL)
 
         val progressOptions = listOf(6101 to "页数\n例如32/198", 6102 to "百分比\n例如16%")
         val progressNames = listOf("PAGES", "PERCENT")
@@ -1369,7 +1372,7 @@ class MainActivity : ComponentActivity() {
         val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
         koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
         val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
-        val koreaderHint = addHint("KOReader：仅支持统计壁纸和月历，点击顶部刷新预览或生成壁纸手动读取。保留逐页短时记录，不按读完状态筛选；状态和进度未知，封面显示书名占位，暂不读取摘录。独立于App阅读数据落库开关，暂不加入混合来源。此来源暂停自动刷新，切回其它来源恢复原设置。请先退出KOReader书籍，确保最新记录已保存。")
+        val koreaderHint = addHint("KOReader：仅支持统计壁纸和月历，手动刷新。按书籍身份核对旁路文件，读取当前进度和在读/读完/搁置标记；100%不会自动当作读完。封面使用自定义图片或EPUB内嵌图片，缺失时书名占位；身份不明确时状态未知，不使用同步软件历史备份。暂不读取摘录，不加入混合来源，不依赖App落库。自动刷新暂停，切回其它来源恢复原设置。请退出KOReader书籍后重试，确保最新记录已保存。")
         addHint("说明：Neo 阅读器读取文石本地数据库，适合离线使用；微信读书需要联网读取 API；混合来源会把本地和微信的统计时长相加，书单按阅读时长合并排序，封面按最近阅读来源选择，失败时回退另一来源。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
@@ -1419,6 +1422,8 @@ class MainActivity : ComponentActivity() {
         val includeUnreadRow = bindToggle("最近阅读包含未读（readingStatus=0）", includeUnreadCheck)
         addHint("说明：关闭后会尽量排除只进过书库但没真正开始读的书。")
         val readingFilterSegment = bindSegmented("书单筛选（状态）", readingFilterGroup, readingFilterOptions, isVertical = false)
+        val koreaderFilterSegment = bindSegmented("KOReader书单筛选（独立保存）", koreaderReadingFilterGroup, koreaderFilterOptions, isVertical = false)
+        val koreaderFilterHint = addHint("KOReader：默认全部；仅在读只含明确在读，读完与搁置、未知分开处理；仅已读完只认明确读完标记。筛选只影响书单，总时长仍统计完整周期。这里显示当前状态，不代表历史当天状态。")
         val topNSlider = bindSlider("Top N（最多显示书籍数量）", topNInput, 1, 5)
         addHint("说明：默认最多5本；如果底部还要显示图表和条码，3本会更宽松。")
         val minDurationSlider = bindSlider("最小时长阈值（分钟，作用于“按阅读时长事件”）", minDurationInput, 0, 240)
@@ -1685,6 +1690,8 @@ class MainActivity : ComponentActivity() {
             koreaderHint.visibility = if (koReader) View.VISIBLE else View.GONE
             includeUnreadRow.visibility = if (koReader) View.GONE else View.VISIBLE
             readingFilterSegment.visibility = if (koReader) View.GONE else View.VISIBLE
+            koreaderFilterSegment.visibility = if (koReader) View.VISIBLE else View.GONE
+            koreaderFilterHint.visibility = if (koReader) View.VISIBLE else View.GONE
             minDurationSlider.visibility = if (koReader) View.GONE else View.VISIBLE
             fun restrictKOReaderModes(view: View) {
                 if (view is TextView && wallpaperOptions.any { it.first in listOf(1202, 1203) && it.second == view.text.toString() }) {
@@ -1819,6 +1826,9 @@ class MainActivity : ComponentActivity() {
             if (!isInitializingUi) applySettingsPreview()
         }
         readingFilterGroup.setOnCheckedChangeListener { _, _ ->
+            if (!isInitializingUi) applySettingsPreview()
+        }
+        koreaderReadingFilterGroup.setOnCheckedChangeListener { _, _ ->
             if (!isInitializingUi) applySettingsPreview()
         }
         progressModeGroup.setOnCheckedChangeListener { _, _ ->
@@ -3178,7 +3188,8 @@ class MainActivity : ComponentActivity() {
             4005 -> PeriodMode.CUSTOM
             else -> PeriodMode.THIS_WEEK
         }
-        val readingFilterMode = when (readingFilterGroup.checkedRadioButtonId) {
+        val readingFilterId = if (sourceGroup.checkedRadioButtonId == 1006) koreaderReadingFilterGroup.checkedRadioButtonId - 600 else readingFilterGroup.checkedRadioButtonId
+        val readingFilterMode = when (readingFilterId) {
             6002 -> ReadingFilterMode.READING_ONLY
             6003 -> ReadingFilterMode.FINISHED_ONLY
             else -> ReadingFilterMode.ALL
@@ -3302,7 +3313,7 @@ class MainActivity : ComponentActivity() {
             .putString("week_start", settings.weekStartYmd)
             .putString("week_end", settings.weekEndYmd)
             .putString("period_mode", settings.periodMode.name)
-            .putString("reading_filter_mode", settings.readingFilterMode.name)
+            .putString(if (settings.sourceMode == DataSourceMode.KOREADER) "koreader_reading_filter_mode" else "reading_filter_mode", settings.readingFilterMode.name)
             .putString("source_mode", settings.sourceMode.name)
             .putString("wallpaper_mode", settings.wallpaperMode)
             .putString("stats_template", settings.statsTemplate)

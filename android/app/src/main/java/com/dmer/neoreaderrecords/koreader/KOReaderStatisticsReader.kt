@@ -30,7 +30,7 @@ internal data class KOReaderDateRange(val startSeconds: Long, val endExclusiveSe
 
 internal data class KOReaderBookStats(
     val id: Long?, val title: String, val authors: String,
-    val records: Long, val seconds: Long, val lastReadSeconds: Long
+    val records: Long, val seconds: Long, val lastReadSeconds: Long, val partialMd5: String? = null
 )
 
 internal data class KOReaderDailyBookStats(val date: String, val bookId: Long?, val records: Long, val seconds: Long, val lastReadSeconds: Long = 0L)
@@ -70,7 +70,7 @@ internal data class KOReaderDiagnosticReport(
                 appendLine("   ${book.seconds}秒 · ${book.records}条 · ID=${book.id ?: "未知"}")
             }
             appendLine("\n口径：使用page_stat_data原始时长，按记录开始时间归属日期。不套用Neo的一分钟阈值，不累加book累计值或分页缩放视图。")
-            append("不读取读完标记、进度、封面或Lua文件；壁纸可手动读取此统计源，自动刷新暂不支持。")
+            append("以上为原始统计口径；封面、进度与当前状态见下方独立元数据诊断。Lua仅按字面量解析，不执行脚本；自动刷新暂不支持。")
         }
     }
 
@@ -91,11 +91,14 @@ internal class KOReaderStatisticsReader(private val snapshots: KOReaderSnapshotR
                 val version = scalar(db, "PRAGMA user_version")
                 val bookCount = scalar(db, "SELECT COUNT(*) FROM book")
                 if (bookCount > 20_000) throw KOReaderReadException("LIMIT", "书目超过当前诊断上限。")
-                val metadata = linkedMapOf<Long, Pair<String, String>>()
-                db.rawQuery("SELECT id, title, authors FROM book", null).use { c ->
+                val metadata = linkedMapOf<Long, Triple<String, String, String?>>()
+                val hasMd5 = db.rawQuery("PRAGMA table_info(book)", null).use { c ->
+                    var found = false; while (c.moveToNext()) if (c.getString(1) == "md5") found = true; found
+                }
+                db.rawQuery("SELECT id, title, authors, ${if (hasMd5) "md5" else "NULL"} FROM book", null).use { c ->
                     while (c.moveToNext()) {
-                        metadata[c.getLong(0)] = (c.getString(1)?.take(1000).orEmpty().ifBlank { "未知书籍 #${c.getLong(0)}" }) to
-                            (c.getString(2)?.take(1000).orEmpty().ifBlank { "未知作者" })
+                        metadata[c.getLong(0)] = Triple(c.getString(1)?.take(1000).orEmpty().ifBlank { "未知书籍 #${c.getLong(0)}" },
+                            c.getString(2)?.take(1000).orEmpty().ifBlank { "未知作者" }, c.getString(3)?.lowercase(Locale.ROOT))
                     }
                 }
                 val rawRows = scalar(db, "SELECT COUNT(*) FROM page_stat_data")
@@ -139,7 +142,7 @@ internal class KOReaderStatisticsReader(private val snapshots: KOReaderSnapshotR
                     range, rows, seconds, orphanRows,
                     bookTotals.map { (id, acc) ->
                         val meta = metadata[id]
-                        KOReaderBookStats(id, meta?.first ?: "未知书籍 #${id ?: "无ID"}", meta?.second ?: "未知作者", acc.rows, acc.seconds, acc.last)
+                        KOReaderBookStats(id, meta?.first ?: "未知书籍 #${id ?: "无ID"}", meta?.second ?: "未知作者", acc.rows, acc.seconds, acc.last, meta?.third)
                     }.sortedWith(compareByDescending<KOReaderBookStats> { it.seconds }.thenBy { it.id ?: Long.MAX_VALUE }),
                     dayTotals.map { (key, acc) -> KOReaderDailyBookStats(key.first, key.second, acc.rows, acc.seconds, acc.last) }, zone,
                     hourlyTotals.map { it.key to it.value })

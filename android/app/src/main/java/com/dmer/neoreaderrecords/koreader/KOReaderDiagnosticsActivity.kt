@@ -68,7 +68,7 @@ class KOReaderDiagnosticsActivity : Activity() {
                         val range = KOReaderDateRange.parse(from, to, zone)
                         val report = KOReaderStatisticsReader(KOReaderSnapshotReader(cacheDir)).read(File(source), range, zone)
                         AutoRefreshLog.i(applicationContext, "KOReader probe success schema=${report.schemaVersion} books=${report.bookCount} rows=${report.rawRows} totalSec=${report.totalSeconds} rangeRows=${report.rangeRows} rangeSec=${report.rangeSeconds}")
-                        report.toDisplayText()
+                        report.toDisplayText() + "\n" + KOReaderWallpaperSource.metadata(applicationContext, report).toDisplayText(report)
                     }.getOrElse { error ->
                         val code = (error as? KOReaderReadException)?.code ?: error.javaClass.simpleName
                         AutoRefreshLog.i(applicationContext, "KOReader probe failed code=$code")

@@ -23,5 +23,8 @@ internal object KOReaderWallpaperSource {
     fun bookKey(report: KOReaderDiagnosticReport, id: Long?): String =
         "koreader:${report.sourcePath}:book:${id ?: "unknown"}"
 
+    fun metadata(context: Context, report: KOReaderDiagnosticReport): KOReaderMetadataReport =
+        KOReaderBookMetadataReader(context.cacheDir).read(report)
+
     fun supportsAutomaticRefresh(sourceMode: String?): Boolean = sourceMode != MODE
 }
