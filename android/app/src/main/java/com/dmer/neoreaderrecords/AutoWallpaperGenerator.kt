@@ -158,6 +158,69 @@ object AutoWallpaperGenerator {
     )
 
     data class PreviewResult(val bitmap: Bitmap, val summary: String)
+
+    /** 独立 KOReader 手动入口，仅复用绘制，不经过 Neo/微信数据管道。读取错误保留给 UI 展示。 */
+    internal fun buildKOReaderPreviewFromPrefs(context: Context): PreviewResult {
+        val source = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource
+        val saved = readSettings(context)
+        require(saved.sourceMode == source.MODE) { "请先选择 KOReader 数据来源" }
+        require(saved.wallpaperMode == "STATS" || saved.wallpaperMode == "CALENDAR") { "KOReader 暂仅支持统计壁纸和月历" }
+        val s = saved.copy(readingFilterMode = "ALL", includeUnread = true,
+            footerNoteSource = "CUSTOM", noteText = if (saved.footerNoteSource == "CUSTOM") saved.noteText else "")
+        val range = requireNotNull(resolvePeriodRange(s)) { "统计日期无效" }
+        val frame = calendarFrameForSettings(s, range)
+        val calendar = s.wallpaperMode == "CALENDAR"
+        val start = if (calendar) frame.monthStart else range.first
+        val end = if (calendar) frame.monthEnd else range.second
+        val report = source.read(context, start, end)
+        val bitmap: Bitmap
+        val displayed: Int
+        if (calendar) {
+            val metadata = report.books.associateBy { it.id }
+            val byDate = report.dailyBooks.groupBy { it.date }
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val cursor = Calendar.getInstance().apply { timeInMillis = frame.gridStart }
+            val cells = (0 until frame.weekRows * 7).map {
+                val day = cursor.timeInMillis
+                val records = byDate[dateFmt.format(Date(day))].orEmpty()
+                val sorted = when (s.calendarStackOrder) {
+                    "SHORTEST_TOP" -> records.sortedBy { it.seconds }
+                    "LATEST_TOP" -> records.sortedByDescending { it.lastReadSeconds }
+                    else -> records.sortedByDescending { it.seconds }
+                }
+                val books = orderCalendarStack(sorted.take(4).map { row ->
+                    val book = metadata.getValue(row.bookId)
+                    CalendarCoverItem(book.title, book.authors, source.bookKey(report, row.bookId), -1,
+                        Math.multiplyExact(row.seconds, 1000L), Math.multiplyExact(row.lastReadSeconds, 1000L), null)
+                }, s.calendarStackOrder)
+                CalendarDayCell(day, cursor.get(Calendar.DAY_OF_MONTH), day in start..end,
+                    Math.multiplyExact(records.sumOf { it.seconds }, 1000L),
+                    records.sumOf { it.records }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), 0, books, "KOREADER")
+                    .also { cursor.add(Calendar.DAY_OF_MONTH, 1) }
+            }
+            val data = CalendarBuildData(frame.monthStart, frame.monthEnd, frame.weekRows, cells,
+                report.rangeRows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), report.dailyBooks.size, 0,
+                footerLabel = "KOReader · 书名占位 · 状态未知", showDurationOnlyLabel = false)
+            bitmap = drawCalendarWallpaper(context, data, s, "K")
+            displayed = report.books.size
+        } else {
+            val books = report.books.take(s.topN).map { book ->
+                BookItem(null, book.title, book.authors, null, -1, progressText = "未知",
+                    durationText = formatDuration(Math.multiplyExact(book.seconds, 1000L), s.timeUnit),
+                    menuPriceText = menuPriceText(Math.multiplyExact(book.seconds, 1000L)))
+            }
+            val events = report.hourlyEvents.map { Math.multiplyExact(it.first, 1000L) to Math.multiplyExact(it.second, 1000L) }
+            val chart = bucketize(events, start, end, chooseBucketMode(s, start, end))
+            bitmap = draw(context, start, end, chart, books, s, "K")
+            displayed = books.size
+        }
+        val summary = "KOReader ${if (calendar) "月历" else "统计"} ${fmt(start)}~${fmt(end)}，" +
+            "共${report.books.size}本，显示${displayed}本，${report.rangeSeconds}秒，${report.rangeRows}条；" +
+            "状态/进度未知，封面使用书名占位；不按读完状态筛选，不套用Neo时长阈值。" +
+            if (report.rangeRows == 0L) " 所选范围没有阅读记录。" else ""
+        AutoRefreshLog.i(context, "KOReader wallpaper mode=${s.wallpaperMode} range=${fmt(start)}~${fmt(end)} books=${report.books.size} displayed=$displayed seconds=${report.rangeSeconds} rows=${report.rangeRows}")
+        return PreviewResult(bitmap, summary)
+    }
     private data class FileCoverProbe(val bitmap: Bitmap?, val reason: String)
     private data class CoverProbeTrace(
         var rowsScanned: Int = 0,
@@ -655,6 +718,8 @@ object AutoWallpaperGenerator {
 
     private fun buildPreviewInternal(context: Context, sourceMark: String, fromAutoWorker: Boolean): PreviewResult? {
         val s = readSettings(context)
+        // 新来源暂未开放自动刷新，禁止落入 Neo 默认分支。
+        if (s.sourceMode == "KOREADER") return null
         if (s.wallpaperMode == "CALENDAR") {
             return buildLocalCalendarPreviewForSettings(context, s, "M")
         }
@@ -2548,7 +2613,7 @@ object AutoWallpaperGenerator {
             .filter { it.inMonth }
             .flatMap { it.books }
             .forEach { book ->
-                val key = calendarBookIdentity(book.title).ifBlank { book.path }
+                val key = if (s.sourceMode == "KOREADER") book.path else calendarBookIdentity(book.title).ifBlank { book.path }
                 grouped.getOrPut(key) { mutableListOf() } += book
             }
         if (grouped.isEmpty()) return null
@@ -2568,7 +2633,7 @@ object AutoWallpaperGenerator {
                 }
             }
             ?: return null
-        val excerpt = runCatching {
+        val excerpt = if (s.sourceMode == "KOREADER") null else runCatching {
             val keys = listOf(selected.first.path, selected.first.title).filter { it.isNotBlank() }
             val book = BookItem(
                 bookId = selected.first.path.takeIf { it.isNotBlank() && !it.startsWith("/") },
@@ -2996,7 +3061,7 @@ object AutoWallpaperGenerator {
         }
         y += s(28f)
         c.drawLine(s(40f), y, w - s(40f), y, line)
-        cacheBookOrder(context, books)
+        if (s0.sourceMode != "KOREADER") cacheBookOrder(context, books)
 
         books.forEachIndexed { idx, b ->
             y += s(80f)

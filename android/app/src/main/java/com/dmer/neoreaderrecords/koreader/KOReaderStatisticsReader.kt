@@ -33,7 +33,7 @@ internal data class KOReaderBookStats(
     val records: Long, val seconds: Long, val lastReadSeconds: Long
 )
 
-internal data class KOReaderDailyBookStats(val date: String, val bookId: Long?, val records: Long, val seconds: Long)
+internal data class KOReaderDailyBookStats(val date: String, val bookId: Long?, val records: Long, val seconds: Long, val lastReadSeconds: Long = 0L)
 
 internal data class KOReaderDiagnosticReport(
     val sourcePath: String, val bytes: Long, val sha256: String, val schemaVersion: Long,
@@ -41,7 +41,8 @@ internal data class KOReaderDiagnosticReport(
     val totalSeconds: Long, val shortRows: Long, val shortSeconds: Long,
     val firstSeconds: Long?, val lastSeconds: Long?,
     val range: KOReaderDateRange?, val rangeRows: Long, val rangeSeconds: Long, val orphanRows: Long,
-    val books: List<KOReaderBookStats>, val dailyBooks: List<KOReaderDailyBookStats>, val zone: TimeZone
+    val books: List<KOReaderBookStats>, val dailyBooks: List<KOReaderDailyBookStats>, val zone: TimeZone,
+    val hourlyEvents: List<Pair<Long, Long>> = emptyList()
 ) {
     fun toDisplayText(): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = zone }
@@ -69,7 +70,7 @@ internal data class KOReaderDiagnosticReport(
                 appendLine("   ${book.seconds}秒 · ${book.records}条 · ID=${book.id ?: "未知"}")
             }
             appendLine("\n口径：使用page_stat_data原始时长，按记录开始时间归属日期。不套用Neo的一分钟阈值，不累加book累计值或分页缩放视图。")
-            append("本阶段不读取读完标记、进度、封面或Lua文件，也不接入壁纸及自动刷新。")
+            append("不读取读完标记、进度、封面或Lua文件；壁纸可手动读取此统计源，自动刷新暂不支持。")
         }
     }
 
@@ -106,6 +107,8 @@ internal class KOReaderStatisticsReader(private val snapshots: KOReaderSnapshotR
                 val last = scalar(db, "SELECT COALESCE(MAX(start_time),0) FROM page_stat_data WHERE $VALID").takeIf { it > 0 }
                 val bookTotals = linkedMapOf<Long?, Accumulator>()
                 val dayTotals = linkedMapOf<Pair<String, Long?>, Accumulator>()
+                val hourlyTotals = linkedMapOf<Long, Long>()
+                val hour = Calendar.getInstance(zone)
                 val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
                 var rows = 0L
                 var seconds = 0L
@@ -123,6 +126,11 @@ internal class KOReaderStatisticsReader(private val snapshots: KOReaderSnapshotR
                         if (id !in metadata) orphanRows++
                         bookTotals.getOrPut(id) { Accumulator() }.add(duration, timestamp)
                         dayTotals.getOrPut(fmt.format(Date(timestamp * 1000L)) to id) { Accumulator() }.add(duration, timestamp)
+                        hour.timeInMillis = timestamp * 1000L
+                        hour.set(Calendar.MINUTE, 0); hour.set(Calendar.SECOND, 0); hour.set(Calendar.MILLISECOND, 0)
+                        val hourStart = hour.timeInMillis / 1000L
+                        hourlyTotals[hourStart] = Math.addExact(hourlyTotals[hourStart] ?: 0L, duration)
+                        if (hourlyTotals.size > 240_000) throw KOReaderReadException("LIMIT", "小时分组过多，请缩小查询日期范围。")
                         if (dayTotals.size > 50_000) throw KOReaderReadException("LIMIT", "日级分组过多，请缩小查询日期范围。")
                     }
                 }
@@ -133,7 +141,8 @@ internal class KOReaderStatisticsReader(private val snapshots: KOReaderSnapshotR
                         val meta = metadata[id]
                         KOReaderBookStats(id, meta?.first ?: "未知书籍 #${id ?: "无ID"}", meta?.second ?: "未知作者", acc.rows, acc.seconds, acc.last)
                     }.sortedWith(compareByDescending<KOReaderBookStats> { it.seconds }.thenBy { it.id ?: Long.MAX_VALUE }),
-                    dayTotals.map { (key, acc) -> KOReaderDailyBookStats(key.first, key.second, acc.rows, acc.seconds) }, zone)
+                    dayTotals.map { (key, acc) -> KOReaderDailyBookStats(key.first, key.second, acc.rows, acc.seconds, acc.last) }, zone,
+                    hourlyTotals.map { it.key to it.value })
             }
         }
 
