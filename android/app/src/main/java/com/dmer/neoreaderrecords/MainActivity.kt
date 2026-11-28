@@ -335,6 +335,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Return from permission/settings pages: refresh font scan and preview context.
         if (!isInitializingUi) {
+            // 诊断入口也可修改统计库路径，返回后同步，避免旧输入覆盖已保存的新路径。
+            if (::koreaderPathInput.isInitialized) {
+                val path = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this)
+                if (koreaderPathInput.text.toString() != path) koreaderPathInput.setText(path)
+            }
             validateFontTreePermission()
             reloadFontsFromSources()
             updateAutoRuntimeState()
