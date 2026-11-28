@@ -61,7 +61,8 @@ internal object KOReaderCoverReader {
         }
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
-            require(event != XmlPullParser.DOCDECL && event != XmlPullParser.ENTITY_REF) { "不支持XML实体" }
+            require(event != XmlPullParser.DOCDECL) { "不支持XML文档类型声明" }
+            require(event != XmlPullParser.ENTITY_REF || parser.name in setOf("amp", "lt", "gt", "apos", "quot") || parser.name.startsWith("#")) { "不支持XML自定义实体" }
             if (event == XmlPullParser.START_TAG) onTag(parser)
             event = parser.nextToken()
         }

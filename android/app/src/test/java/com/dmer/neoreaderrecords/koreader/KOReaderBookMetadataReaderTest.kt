@@ -118,7 +118,7 @@ class KOReaderBookMetadataReaderTest {
         ZipOutputStream(book.outputStream()).use { zip ->
             fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
             entry("META-INF/container.xml", "<container><rootfiles><rootfile full-path='OPS/content.opf'/></rootfiles></container>".toByteArray())
-            entry("OPS/content.opf", "<package><metadata><meta name='cover' content='cover-image'/></metadata><manifest><item id='cover-image' href='img/cover.png' media-type='image/png'/></manifest></package>".toByteArray())
+            entry("OPS/content.opf", "<package><metadata><title>A &amp; B</title><meta name='cover' content='cover-image'/></metadata><manifest><item id='cover-image' href='img/cover.png' media-type='image/png'/></manifest></package>".toByteArray())
             entry("OPS/img/cover.png", png)
         }
         fixtureStats(); sidecar()
