@@ -85,6 +85,15 @@ class KOReaderAutoRefreshTest {
         assertEquals(2, saves); assertTrue(output.isFile)
     }
 
+    @Test fun wallpaperOverwrittenByAnotherSourceIsRestoredWithoutTouchingItsClock() {
+        engine().run("screen_off", "test")
+        output.writeText("Neo or WeRead image")
+        time += 1000
+        engine().run("screen_off", "test")
+        assertEquals(2, saves); assertTrue(output.readText().startsWith(inputSignature))
+        assertEquals(12345L, prefs().getLong(AutoRefreshConfig.KEY_LAST_TRIGGER_MS, 0L))
+    }
+
     @Test fun disabledWrongSourceAndUnrelatedOnyxEventsNeverBuild() {
         prefs().edit().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false).commit()
         engine().run("screen_off", "test")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import java.io.File
+import java.security.MessageDigest
 import com.dmer.neoreaderrecords.AutoRefreshConfig
 import com.dmer.neoreaderrecords.AutoRefreshLog
 import com.dmer.neoreaderrecords.AutoRefreshRunner
@@ -24,6 +25,7 @@ internal object KOReaderAutoRefresh {
     const val LAST_ERROR = "koreader_auto_last_error"
     const val LAST_OUTPUT_PATH = "koreader_auto_last_output_path"
     const val LAST_OUTPUT_URI = "koreader_auto_last_output_uri"
+    const val LAST_OUTPUT_HASH = "koreader_auto_last_output_hash"
     private val lock = ReentrantLock()
 
     fun run(context: Context, reason: String, runner: String, isStopped: () -> Boolean): AutoRefreshRunner.Outcome {
@@ -78,15 +80,21 @@ internal class KOReaderAutoRefreshEngine(
 ) {
     private val prefs = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
     private fun enabled() = prefs.getString("source_mode", "") == KOReaderWallpaperSource.MODE && AutoRefreshConfig.isEnabled(context)
-    private fun outputExists(): Boolean = runCatching {
-        val uri = prefs.getString(KOReaderAutoRefresh.LAST_OUTPUT_URI, "").orEmpty()
-        if (uri.isNotBlank()) {
-            context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { it.length != 0L } ?: false
-        } else {
-            val file = File(prefs.getString(KOReaderAutoRefresh.LAST_OUTPUT_PATH, "").orEmpty())
-            file.isFile && file.length() > 0L
+    private fun outputHash(path: String, uri: String): String? = runCatching {
+        val input = if (uri.isNotBlank()) context.contentResolver.openInputStream(Uri.parse(uri))
+            else File(path).takeIf { it.isFile }?.inputStream()
+        input?.use { stream ->
+            val hash = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024); var bytes = 0L
+            while (true) {
+                if (isStopped()) return null
+                val count = stream.read(buffer); if (count < 0) break
+                bytes += count; if (bytes > 64L * 1024L * 1024L) return null
+                hash.update(buffer, 0, count)
+            }
+            if (bytes == 0L) null else hash.digest().joinToString("") { "%02x".format(it) }
         }
-    }.getOrDefault(false)
+    }.getOrNull()
     private fun requestKey(): String = AutoWallpaperGenerator.koReaderSettingsKey(context) + "|" +
         KOReaderWallpaperSource.path(context) + "|" + AutoRefreshConfig.mode(context) + "|" +
         AutoRefreshConfig.minIntervalMinutes(context) + "|" + prefs.getString(WallpaperFileStore.PREF_KEY_CUSTOM_TREE_URI, "")
@@ -117,13 +125,17 @@ internal class KOReaderAutoRefreshEngine(
                         val previous = prefs.getString(KOReaderAutoRefresh.LAST_SIGNATURE, "")
                         val previousMs = prefs.getLong(KOReaderAutoRefresh.LAST_SUCCESS, 0L)
                         val delta = now() - previousMs
+                        val savedHash = prefs.getString(KOReaderAutoRefresh.LAST_OUTPUT_HASH, "").orEmpty()
+                        val ownOutput = savedHash.isNotBlank() && savedHash == outputHash(
+                            prefs.getString(KOReaderAutoRefresh.LAST_OUTPUT_PATH, "").orEmpty(),
+                            prefs.getString(KOReaderAutoRefresh.LAST_OUTPUT_URI, "").orEmpty())
                         when {
-                            signature == previous && outputExists() -> {
+                            signature == previous && ownOutput -> {
                                 status("unchanged")
                                 AutoRefreshLog.i(context, "$runner KOReader unchanged reason=$reason; skip render/save")
                                 false
                             }
-                            reason == "screen_off" && previousMs > 0L && delta >= 0 && delta < AutoRefreshConfig.minIntervalMinutes(context) * 60_000L -> {
+                            reason == "screen_off" && ownOutput && previousMs > 0L && delta >= 0 && delta < AutoRefreshConfig.minIntervalMinutes(context) * 60_000L -> {
                                 status("interval")
                                 AutoRefreshLog.i(context, "$runner KOReader screen-off interval delta=${delta}ms; wake can refresh changed data")
                                 false
@@ -143,12 +155,14 @@ internal class KOReaderAutoRefreshEngine(
                         AutoRefreshLog.i(context, "$runner KOReader save failed; keep last-success clock reason=$reason")
                         return if (current()) AutoRefreshRunner.Outcome.RETRY else AutoRefreshRunner.Outcome.SUCCESS
                     }
+                    val outputDigest = outputHash(result.path, result.contentUri.orEmpty())
                     if (current()) prefs.edit()
                         .putLong(KOReaderAutoRefresh.LAST_SUCCESS, now())
                         .putString(KOReaderAutoRefresh.LAST_REASON, reason)
                         .putString(KOReaderAutoRefresh.LAST_SIGNATURE, signature)
                         .putString(KOReaderAutoRefresh.LAST_OUTPUT_PATH, result.path)
                         .putString(KOReaderAutoRefresh.LAST_OUTPUT_URI, result.contentUri.orEmpty())
+                        .putString(KOReaderAutoRefresh.LAST_OUTPUT_HASH, outputDigest.orEmpty())
                         .putString(KOReaderAutoRefresh.LAST_STATUS, if (result.fallback) "saved_with_warning" else "saved")
                         .putString(KOReaderAutoRefresh.LAST_ERROR, if (result.fallback) result.detail.take(400) else "").apply()
                     AutoRefreshLog.i(context, "$runner KOReader saved reason=$reason attempt=$attempt fallback=${result.fallback} path=${result.path} ${preview.summary}")
