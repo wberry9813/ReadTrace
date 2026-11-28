@@ -264,6 +264,7 @@ object AutoWallpaperGenerator {
     )
 
     fun generateAndSave(context: Context, reason: String): Boolean {
+        if (readSettings(context).wallpaperMode == "COLLAGE") return true
         AutoRefreshLog.i(context, "Generator start reason=$reason")
         return runCatching {
             val built = buildPreviewInternal(context, "A", true) ?: return false
@@ -277,6 +278,7 @@ object AutoWallpaperGenerator {
     }
 
     fun generateAndSaveWeRead(context: Context, reason: String): Boolean {
+        if (readSettings(context).wallpaperMode == "COLLAGE") return true
         AutoRefreshLog.i(context, "WeRead auto generator start reason=$reason")
         return runCatching {
             val s = readSettings(context)
@@ -298,6 +300,7 @@ object AutoWallpaperGenerator {
     }
 
     fun generateAndSaveMixed(context: Context, reason: String): Boolean {
+        if (readSettings(context).wallpaperMode == "COLLAGE") return true
         AutoRefreshLog.i(context, "Mixed auto generator start reason=$reason")
         return runCatching {
             val settings = readSettings(context)
@@ -321,6 +324,7 @@ object AutoWallpaperGenerator {
     }
 
     fun buildPreviewFromPrefs(context: Context, sourceMark: String = "M"): PreviewResult? {
+        if (readSettings(context).wallpaperMode == "COLLAGE") return null
         return runCatching { buildPreviewInternal(context, sourceMark, false) }.getOrNull()
     }
 
@@ -1362,14 +1366,14 @@ object AutoWallpaperGenerator {
         return if (delta <= maxDelta) best.path else null
     }
 
-    private fun loadCalendarCoverBitmap(context: Context, path: String): Bitmap? {
+    private fun loadCalendarCoverBitmap(context: Context, path: String, bounded: Boolean = false): Bitmap? {
         if (path.isBlank()) return null
         val file = File(path)
         val cacheFile = File(calendarCoverCachePath(context, path).orEmpty())
         if (cacheFile.exists() && cacheFile.length() > 0L) {
-            BitmapFactory.decodeFile(cacheFile.absolutePath)?.let { return it }
+            (if (bounded) com.dmer.neoreaderrecords.collage.CoverCollageBitmaps.decodeFile(cacheFile.absolutePath) else BitmapFactory.decodeFile(cacheFile.absolutePath))?.let { return it }
         }
-        val bmp = decodeCoverFromBookFileWithReason(path).bitmap ?: return null
+        val bmp = decodeCoverFromBookFileWithReason(path, bounded).bitmap ?: return null
         runCatching {
             FileOutputStream(cacheFile).use { out ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
@@ -1384,6 +1388,44 @@ object AutoWallpaperGenerator {
         val cacheDir = File(context.cacheDir, "extracted_covers").apply { if (!exists()) mkdirs() }
         return File(cacheDir, "${path.hashCode()}_${file.lastModified()}.jpg").absolutePath
     }
+
+
+    /** Collage reuses the period, resolution and cover loaders; never consumes calendar cells or Top N. */
+    internal fun collageRequest(context: Context): com.dmer.neoreaderrecords.collage.CollageRequest {
+        val settings = readSettings(context)
+        val range = requireNotNull(resolvePeriodRange(settings)) { "请检查起止日期" }
+        val size = resolveWallpaperSize(settings)
+        return com.dmer.neoreaderrecords.collage.CollageRequest(settings.sourceMode, range.first, range.second, size.width, size.height)
+    }
+
+    internal fun collageNeoBooks(context: Context, start: Long, end: Long): List<com.dmer.neoreaderrecords.collage.CollageBook> {
+        val settings = readSettings(context).copy(includeUnread = true, readingFilterMode = "ALL")
+        val metadata = loadCalendarMetadata(context, settings)
+        val byKey = metadata.flatMap { m -> (listOf(m.path) + m.item.localKeys).map { it to m } }.toMap()
+        val paths = linkedMapOf<String, Long>()
+        metadata.filter { it.lastAccessMs in start..end }.forEach { paths[it.path] = it.lastAccessMs }
+        runCatching {
+        context.contentResolver.query(statsUri, arrayOf("path", "eventTime"), "eventTime >= ? AND eventTime <= ?",
+            arrayOf(start.toString(), end.toString()), null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val key = cursor.getString(0).orEmpty()
+                val path = byKey[key]?.path ?: key.takeIf { it.startsWith("/") } ?: continue
+                val at = normalizeEpochMs(cursor.getString(1)?.toLongOrNull() ?: 0L)
+                if (at in start..end) paths[path] = maxOf(paths[path] ?: 0L, at)
+            }
+        }
+        }.onFailure { AutoRefreshLog.e(context, "Collage Neo event history unavailable; use confirmed last access", it) }
+        return paths.map { (path, at) ->
+            val item = byKey[path]?.item
+            com.dmer.neoreaderrecords.collage.CollageBook("NEO", path,
+                item?.title ?: File(path).nameWithoutExtension, item?.author, at) {
+                loadCalendarCoverBitmap(context, path, bounded = true)
+            }
+        }
+    }
+
+    internal fun collageLocalCover(context: Context, path: String): Bitmap? =
+        loadCalendarCoverBitmap(context, path, bounded = true)
 
     private fun canvasSizeText(s: AutoSettings): String {
         val size = resolveWallpaperSize(s)
@@ -2264,7 +2306,7 @@ object AutoWallpaperGenerator {
         return decodeCoverFromBookFileWithReason(path).bitmap
     }
 
-    private fun decodeCoverFromBookFileWithReason(path: String): FileCoverProbe {
+    private fun decodeCoverFromBookFileWithReason(path: String, bounded: Boolean = false): FileCoverProbe {
         val file = File(path)
         if (!file.exists()) return FileCoverProbe(null, "file_not_exists")
         if (!file.canRead()) return FileCoverProbe(null, "file_not_readable")
@@ -2274,15 +2316,15 @@ object AutoWallpaperGenerator {
         }
         return runCatching {
             when (ext) {
-                "epub" -> FileCoverProbe(decodeEpubCover(file), "epub_decode")
-                "cbz", "zip" -> FileCoverProbe(decodeCbzCover(file), "cbz_decode")
-                "pdf" -> FileCoverProbe(decodePdfFirstPage(file), "pdf_decode")
+                "epub" -> FileCoverProbe(decodeEpubCover(file, bounded), "epub_decode")
+                "cbz", "zip" -> FileCoverProbe(decodeCbzCover(file, bounded), "cbz_decode")
+                "pdf" -> FileCoverProbe(decodePdfFirstPage(file, bounded), "pdf_decode")
                 else -> FileCoverProbe(null, "unsupported_ext:$ext")
             }
         }.getOrElse { FileCoverProbe(null, "exception:${it.javaClass.simpleName}:${it.message}") }
     }
 
-    private fun decodeEpubCover(file: File): Bitmap? {
+    private fun decodeEpubCover(file: File, bounded: Boolean = false): Bitmap? {
         ZipFile(file).use { zip ->
             val entries = zip.entries().asSequence().toList()
             val imageEntries = entries.filter { isImageEntryName(it.name) }
@@ -2293,30 +2335,33 @@ object AutoWallpaperGenerator {
                 .firstOrNull()
                 ?: imageEntries.sortedBy { it.name.length }.firstOrNull()
             return preferred?.let { entry ->
-                zip.getInputStream(entry).use { BitmapFactory.decodeStream(it) }
+                if (bounded) com.dmer.neoreaderrecords.collage.CoverCollageBitmaps.decode { zip.getInputStream(entry) }
+                else zip.getInputStream(entry).use { BitmapFactory.decodeStream(it) }
             }
         }
     }
 
-    private fun decodeCbzCover(file: File): Bitmap? {
+    private fun decodeCbzCover(file: File, bounded: Boolean = false): Bitmap? {
         ZipFile(file).use { zip ->
             val entries = zip.entries().asSequence()
                 .filter { !it.isDirectory && isImageEntryName(it.name) }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }
                 .toList()
             val first = entries.firstOrNull() ?: return null
-            return zip.getInputStream(first).use { BitmapFactory.decodeStream(it) }
+            return if (bounded) com.dmer.neoreaderrecords.collage.CoverCollageBitmaps.decode { zip.getInputStream(first) }
+            else zip.getInputStream(first).use { BitmapFactory.decodeStream(it) }
         }
     }
 
-    private fun decodePdfFirstPage(file: File): Bitmap? {
+    private fun decodePdfFirstPage(file: File, bounded: Boolean = false): Bitmap? {
         val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         pfd.use { descriptor ->
             PdfRenderer(descriptor).use { renderer ->
                 if (renderer.pageCount <= 0) return null
                 renderer.openPage(0).use { page ->
-                    val w = (page.width * 2).coerceAtLeast(1200)
-                    val h = (page.height * 2).coerceAtLeast(1600)
+                    val scale = 1600f / maxOf(page.width, page.height).coerceAtLeast(1)
+                    val w = if (bounded) (page.width * scale).toInt().coerceAtLeast(1) else (page.width * 2).coerceAtLeast(1200)
+                    val h = if (bounded) (page.height * scale).toInt().coerceAtLeast(1) else (page.height * 2).coerceAtLeast(1600)
                     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bitmap)
                     canvas.drawColor(Color.WHITE)

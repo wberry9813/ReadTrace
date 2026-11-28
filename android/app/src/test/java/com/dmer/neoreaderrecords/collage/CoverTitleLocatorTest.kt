@@ -1,0 +1,56 @@
+package com.dmer.neoreaderrecords.collage
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class CoverTitleLocatorTest {
+    private fun line(text: String, x: Float, y: Float, w: Float, h: Float, model: Int = 0) =
+        CoverTitleLocator.Line(text, CollageBox(x, y, x + w, y + h), model, 0)
+
+    @Test fun adjacentEnglishEditionStaysWithTheMainTitleInsteadOfBecomingASeparateCrop() {
+        val result = CoverTitleLocator.find("新世紀福音戰士 完全版", "貞本義行", 1120, 1600, listOf(
+            line("COLLECTOR'S EDITION", 43f, 58f, 94f, 1033f),
+            line("NEON GENESIS EVANGELION", 157f, 59f, 83f, 1231f),
+            line("完全版新世紀福音戰士1", 273f, 48f, 31f, 503f),
+            line("01", 192f, 1321f, 89f, 276f)
+        ))
+        assertTrue(result.cropped)
+        assertTrue(result.box.left * 1120 <= 43)
+        assertTrue(result.box.right * 1120 >= 240)
+        assertTrue(result.box.bottom * 1600 >= 1290)
+        assertTrue(result.box.width > 150f / 1120)
+    }
+
+    @Test fun translatedMetadataDoesNotPreventJapaneseTitleAndSplitVerticalEndFromBeingRetained() {
+        val result = CoverTitleLocator.find("恋上换装娃娃", "福田晋一", 896, 1280, listOf(
+            line("その着せ替え人形は", 794f, 95f, 50f, 460f, 1),
+            line("恋をする", 790f, 560f, 58f, 210f, 0),
+            line("福田晋一", 740f, 198f, 29f, 105f, 1)
+        ))
+        assertTrue(result.cropped)
+        assertTrue(result.box.top * 1280 <= 95)
+        assertTrue(result.box.bottom * 1280 >= 770)
+        assertTrue(result.box.left * 896 > 700)
+    }
+
+    @Test fun publicityQuoteAndAuthorAreNotUsedWhenTheArtisticMainTitleWasNotDetected() {
+        val result = CoverTitleLocator.find("崖山", "张明扬", 1000, 1600, listOf(
+            line("《崖山》", 500f, 1350f, 320f, 80f), line("张明扬著", 80f, 1100f, 80f, 300f)
+        ))
+        assertFalse(result.cropped)
+        assertEquals(CollageBox.FULL, result.box)
+    }
+
+    @Test fun multiLineChineseTitleIsKeptInsideTheCoverBounds() {
+        val result = CoverTitleLocator.find("中国文学鉴赏辞典大系", "编纂中心", 900, 1200, listOf(
+            line("中国文学", 20f, 20f, 400f, 90f), line("鉴赏辞典大系", 10f, 125f, 600f, 90f)
+        ))
+        assertTrue(result.cropped)
+        assertTrue(result.box.bottom * 1200 >= 215)
+        assertTrue(result.box.left >= 0 && result.box.right <= 1 && result.box.top >= 0 && result.box.bottom <= 1)
+    }
+
+    @Test fun unreadableCoverFallsBackWithoutInventingTextOrCoordinates() {
+        assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), CoverTitleLocator.find("未知艺术字", null, 200, 300, emptyList()))
+    }
+}
