@@ -411,6 +411,6 @@ android/app/build/outputs/apk/release/
 
 开发分支新增入口：设置 → 数据与统计 → KOReader 读取诊断（实验）。可读取本机可访问的 `statistics.sqlite3`，查看历史总量、日期范围书单和日级分组；日期都留空时读取全部历史。不会套用 Neo 的一分钟单次记录阈值。
 
-设置 → 数据来源 → KOReader，支持手动刷新预览、生成统计壁纸和月历，暂不加入混合来源。统计按所选周期内的逐页记录汇总；月历复用原周期规则。不依赖“启用阅读数据落库”，也不套用 Neo 的最小时长阈值。状态、进度显示未知，封面使用书名占位，暂不提供读完状态筛选或摘录。
+设置 → 数据来源 → KOReader，支持手动刷新预览、生成统计壁纸和月历，暂不加入混合来源。统计按所选周期内的逐页记录汇总；月历复用原周期规则。不依赖“启用阅读数据落库”，也不套用 Neo 的最小时长阈值。按书籍采样身份核验旁路文件后读取当前百分比进度和在读、读完、搁置标记；读完状态不由进度推算。封面支持自定义图片及 EPUB 内嵌封面，缺图时书名占位，状态无法确认时显示未知。KOReader 的状态筛选独立保存，默认全部；暂不读取摘录。
 
-当前仅支持可访问的文件路径；发现非空 WAL/事务日志或读取期间文件变化时停止，并提示正常退出 KOReader 后重试。尚未支持 SAF、读完标记、进度和真实封面。KOReader 来源暂停自动刷新，保留原自动设置，切回其它来源后恢复。此功能未合入正式发布线，见 [读取模块验证](docs/koreader-reader-probe-validation.md)及[壁纸来源接入验证](docs/koreader-wallpaper-validation.md)。
+当前仅支持可访问的文件路径；统计库发现非空 WAL/事务日志或读取期间文件变化时停止，并提示正常退出 KOReader 后重试。尚未支持 SAF 和 Zstd 缩略图缓存解码，非 EPUB 格式目前仅可使用自定义图片封面。KOReader 来源暂停自动刷新，保留原自动设置，切回其它来源后恢复。此功能未合入正式发布线，见[读取模块验证](docs/koreader-reader-probe-validation.md)、[壁纸来源接入验证](docs/koreader-wallpaper-validation.md)及[封面进度与状态验证](docs/koreader-book-metadata-validation.md)。
