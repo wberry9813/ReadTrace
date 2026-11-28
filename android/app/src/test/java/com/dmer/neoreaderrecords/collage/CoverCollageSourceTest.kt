@@ -22,18 +22,18 @@ class CoverCollageSourceTest {
         val metadata = object : ReadOnlyProvider() {
             override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor =
                 MatrixCursor(arrayOf("nativeAbsolutePath", "title", "authors", "readingStatus", "lastAccess", "idString")).apply {
-                    for (i in 0..9) addRow(arrayOf("/book$i.epub", "书$i", "作者", 0, if (i < 7) start + 1000 else start - 1000, "id$i"))
+                    for (i in 0..9) addRow(arrayOf<Any>("/book$i.epub", "书$i", "作者", 0, if (i < 7) start + 1000 else start - 1000, "id$i"))
                 }
         }
         val events = object : ReadOnlyProvider() {
             override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor {
                 if (eventsFail) throw SecurityException("unavailable history")
                 return MatrixCursor(arrayOf("path", "eventTime")).apply {
-                    addRow(arrayOf("/book7.epub", start + 2000))
-                    addRow(arrayOf("id8", start + 2000))
-                    addRow(arrayOf("/book1.epub", start + 3000))
-                    addRow(arrayOf("/book9.epub", start - 1000))
-                    addRow(arrayOf("", start + 4000))
+                    addRow(arrayOf<Any>("/book7.epub", start + 2000))
+                    addRow(arrayOf<Any>("id8", start + 2000))
+                    addRow(arrayOf<Any>("/book1.epub", start + 3000))
+                    addRow(arrayOf<Any>("/book9.epub", start - 1000))
+                    addRow(arrayOf<Any>("", start + 4000))
                 }
             }
         }

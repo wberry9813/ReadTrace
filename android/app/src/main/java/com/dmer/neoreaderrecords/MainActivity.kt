@@ -2584,19 +2584,21 @@ class MainActivity : ComponentActivity() {
             statusText.text = "封面拼贴：${it.message}；未覆盖原壁纸"
             return
         }
+        val koReaderPath = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(applicationContext)
         isBuildingCollage = true
         changeStateText.text = "状态: 正在读取封面拼贴书单..."
         Thread {
             val result = runCatching {
                 com.dmer.neoreaderrecords.collage.CoverCollageGenerator.build(applicationContext, request) { current, total ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && isBuildingCollage) changeStateText.text = "状态: 正在生成封面拼贴 $current/$total（首次识别稍慢）"
+                        if (!isFinishing && !isDestroyed && isBuildingCollage && readSettingsFromUi() == settings) changeStateText.text = "状态: 正在生成封面拼贴 $current/$total（首次识别稍慢）"
                     }
                 }
             }
             runOnUiThread {
                 isBuildingCollage = false
-                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                if (isFinishing || isDestroyed || readSettingsFromUi() != settings ||
+                    ((request.source == "KOREADER" || request.source == "MIXED") && com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(applicationContext) != koReaderPath)) {
                     result.getOrNull()?.bitmap?.recycle()
                     if (!isFinishing && !isDestroyed) changeStateText.text = "状态: 参数已更改，请重新生成封面拼贴"
                     return@runOnUiThread
@@ -2781,6 +2783,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildSourcePreviewForWallpaperMode(settings: Settings): AutoWallpaperGenerator.PreviewResult? {
+        if (settings.wallpaperMode == "COLLAGE") return com.dmer.neoreaderrecords.collage.CoverCollageGenerator.build(
+            applicationContext, AutoWallpaperGenerator.collageRequest(applicationContext)) { _, _ -> }
         return if (settings.sourceMode == DataSourceMode.MIXED) {
             AutoWallpaperGenerator.buildMixedPreviewFromPrefs(applicationContext, "A")
         } else {
