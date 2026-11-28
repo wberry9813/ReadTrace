@@ -1133,7 +1133,7 @@ class MainActivity : ComponentActivity() {
             1001 to "Neo 阅读器\n读取文石本地阅读记录",
             1004 to "微信读书\n联网读取微信统计与封面",
             1005 to "混合来源\n合并本地和微信数据",
-            1006 to "KOReader\n读取本地统计（手动刷新）"
+            1006 to "KOReader\n本地统计（支持自动刷新）"
         )
         val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.MIXED.name, DataSourceMode.KOREADER.name)
         sourceGroup = makeRadioGroup(sourceOptions, selectedId(prefs.getString("source_mode", DataSourceMode.DURATION.name) ?: DataSourceMode.DURATION.name, 1001, sourceOptions, sourceNames))
@@ -1372,7 +1372,7 @@ class MainActivity : ComponentActivity() {
         val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
         koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
         val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
-        val koreaderHint = addHint("KOReader：仅支持统计壁纸和月历，手动刷新。按书籍身份核对旁路文件，读取当前进度和在读/读完/搁置标记；100%不会自动当作读完。封面使用自定义图片或EPUB内嵌图片，缺失时书名占位；身份不明确时状态未知，不使用同步软件历史备份。暂不读取摘录，不加入混合来源，不依赖App落库。自动刷新暂停，切回其它来源恢复原设置。请退出KOReader书籍后重试，确保最新记录已保存。")
+        val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。独立于混合来源及App落库，不读取摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
         addHint("说明：Neo 阅读器读取文石本地数据库，适合离线使用；微信读书需要联网读取 API；混合来源会把本地和微信的统计时长相加，书单按阅读时长合并排序，封面按最近阅读来源选择，失败时回退另一来源。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
@@ -1947,8 +1947,8 @@ class MainActivity : ComponentActivity() {
         saveAndApplyAutoRefreshSettings()
         if (settings.sourceMode == DataSourceMode.KOREADER) {
             previewBitmap = null
-            statusText.text = "KOReader 参数已保存，请点击“刷新预览”或“生成壁纸”。"
-            changeStateText.text = "状态: KOReader 待手动读取（自动刷新暂停）"
+            statusText.text = "KOReader 参数已保存，可手动刷新预览或生成壁纸；自动刷新在所选时机执行。"
+            changeStateText.text = "状态: KOReader 参数已保存｜尺寸: ${wallpaperSizeDisplayText(settings)}"
             refreshPreview()
             return
         }
@@ -2084,7 +2084,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAutoRefreshHint() {
         if (::sourceGroup.isInitialized && sourceGroup.checkedRadioButtonId == 1006) {
-            autoModeHintText.text = "KOReader 当前仅手动刷新，自动刷新已暂停；切回其它来源沿用原设置。"
+            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日模式按设定时间执行。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
             return
         }
         val mode = if (::autoModeGroup.isInitialized && autoModeGroup.checkedRadioButtonId == 8002) "熄屏触发" else "每日定时"
@@ -2098,6 +2098,10 @@ class MainActivity : ComponentActivity() {
     private fun updateAutoRuntimeState() {
         if (!::autoStateText.isInitialized) return
         val p = getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        if (p.getString("source_mode", "") == "KOREADER") {
+            autoStateText.text = com.dmer.neoreaderrecords.koreader.KOReaderAutoRefresh.runtimeText(this)
+            return
+        }
         val enabled = p.getBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, true)
         val mode = p.getString(AutoRefreshConfig.KEY_AUTO_MODE, AutoRefreshConfig.MODE_DAILY) ?: AutoRefreshConfig.MODE_DAILY
         val dailyTime = p.getString(AutoRefreshConfig.KEY_DAILY_TIME, "22:30") ?: "22:30"
@@ -2118,9 +2122,7 @@ class MainActivity : ComponentActivity() {
         } else {
             "暂无"
         }
-        val runtimeHint = if (p.getString("source_mode", "") == "KOREADER") {
-            "KOReader 暂停自动刷新（切回其它来源恢复原设置）"
-        } else if (!enabled) {
+        val runtimeHint = if (!enabled) {
             "自动已关闭"
         } else if (mode == AutoRefreshConfig.MODE_SCREEN_OFF) {
             "熄屏监听应运行（前台服务）"

@@ -162,10 +162,19 @@ object AutoWallpaperGenerator {
         val bodyFont: String
     )
 
-    data class PreviewResult(val bitmap: Bitmap, val summary: String)
+    data class PreviewResult(val bitmap: Bitmap, val summary: String, val dataSignature: String? = null)
 
     /** 独立 KOReader 手动入口，仅复用绘制，不经过 Neo/微信数据管道。读取错误保留给 UI 展示。 */
     internal fun buildKOReaderPreviewFromPrefs(context: Context): PreviewResult {
+        return requireNotNull(buildKOReaderPreview(context) { true })
+    }
+
+    internal fun koReaderSettingsKey(context: Context): String = readSettings(context).toString()
+
+    internal fun buildKOReaderAutoPreviewFromPrefs(context: Context, shouldRender: (String) -> Boolean): PreviewResult? =
+        buildKOReaderPreview(context, shouldRender)
+
+    private fun buildKOReaderPreview(context: Context, shouldRender: (String) -> Boolean): PreviewResult? {
         val source = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource
         val saved = readSettings(context)
         require(saved.sourceMode == source.MODE) { "请先选择 KOReader 数据来源" }
@@ -179,12 +188,14 @@ object AutoWallpaperGenerator {
         val end = if (calendar) frame.monthEnd else range.second
         val report = source.read(context, start, end)
         val details = if (report.books.isEmpty()) com.dmer.neoreaderrecords.koreader.KOReaderMetadataReport.EMPTY else source.metadata(context, report)
+        val signature = com.dmer.neoreaderrecords.koreader.KOReaderAutoSignature.create(report, details, saved.toString())
+        if (!shouldRender(signature)) return null
         val selectedBooks = report.books.filter { details.matches(it.id, s.readingFilterMode) }
         val bitmap: Bitmap
         val displayed: Int
         if (calendar) {
             val metadata = selectedBooks.associateBy { it.id }
-            val covers = selectedBooks.associate { it.id to details.matched[it.id]?.cover() }
+            val covers = mutableMapOf<Long?, Bitmap?>()
             val byDate = report.dailyBooks.groupBy { it.date }
             val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val cursor = Calendar.getInstance().apply { timeInMillis = frame.gridStart }
@@ -201,6 +212,7 @@ object AutoWallpaperGenerator {
                     val book = metadata.getValue(row.bookId)
                     val detail = details.matched[row.bookId]
                     val state = details.state(row.bookId)
+                    if (!covers.containsKey(row.bookId)) covers[row.bookId] = detail?.cover()
                     CalendarCoverItem(book.title, book.authors, source.bookKey(report, row.bookId), state.code,
                         Math.multiplyExact(row.seconds, 1000L), Math.multiplyExact(row.lastReadSeconds, 1000L), covers[row.bookId],
                         state.label, detail?.progressText ?: "未知")
@@ -234,7 +246,7 @@ object AutoWallpaperGenerator {
             "身份匹配${details.matched.size}本，筛选后${selectedBooks.size}本；当前状态来自旁路文件，缺图时书名占位；不套用Neo时长阈值。" +
             if (report.rangeRows == 0L) " 所选范围没有阅读记录。" else ""
         AutoRefreshLog.i(context, "KOReader wallpaper mode=${s.wallpaperMode} range=${fmt(start)}~${fmt(end)} books=${report.books.size} displayed=$displayed seconds=${report.rangeSeconds} rows=${report.rangeRows} metadata=${details.matched.size} indexed=${details.indexed.size} complete=${selectedBooks.count { details.state(it.id).code == 2 }} unknown=${selectedBooks.count { details.state(it.id).code == -1 }} warnings=${details.warnings.size}")
-        return PreviewResult(bitmap, summary)
+        return PreviewResult(bitmap, summary, signature)
     }
     private data class FileCoverProbe(val bitmap: Bitmap?, val reason: String)
     private data class CoverProbeTrace(

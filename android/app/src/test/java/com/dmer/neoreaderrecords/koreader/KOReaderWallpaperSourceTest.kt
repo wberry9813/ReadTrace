@@ -108,8 +108,8 @@ class KOReaderWallpaperSourceTest {
         catch (error: KOReaderReadException) { assertEquals("NOT_FOUND", error.code) }
     }
 
-    @Test fun newSourcePausesAutoWithoutChangingStoredPreferenceAndRestoresOnSwitchBack() {
-        assertFalse(AutoRefreshConfig.isEnabled(context))
+    @Test fun autoFollowsStoredSwitchAndGenericNeoEntryStillRejectsKOReader() {
+        assertTrue(AutoRefreshConfig.isEnabled(context))
         assertTrue(prefs().getBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false))
         assertNull(AutoWallpaperGenerator.buildPreviewFromPrefs(context))
         for (source in listOf("DURATION", "PATH_SESSION", "METADATA_ACCESS", "WEREAD", "MIXED")) {

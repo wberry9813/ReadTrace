@@ -18,8 +18,7 @@ object AutoRefreshConfig {
 
     fun isEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_AUTO_ENABLED, true) &&
-            com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.supportsAutomaticRefresh(prefs.getString("source_mode", "DURATION"))
+        return prefs.getBoolean(KEY_AUTO_ENABLED, true)
     }
 
     fun isReadingDataStoreEnabled(context: Context): Boolean {

@@ -70,7 +70,7 @@ internal data class KOReaderDiagnosticReport(
                 appendLine("   ${book.seconds}秒 · ${book.records}条 · ID=${book.id ?: "未知"}")
             }
             appendLine("\n口径：使用page_stat_data原始时长，按记录开始时间归属日期。不套用Neo的一分钟阈值，不累加book累计值或分页缩放视图。")
-            append("以上为原始统计口径；封面、进度与当前状态见下方独立元数据诊断。Lua仅按字面量解析，不执行脚本；自动刷新暂不支持。")
+            append("以上为原始统计口径；封面、进度与当前状态见下方独立元数据诊断。Lua仅按字面量解析，不执行脚本；自动刷新通过独立流程执行，此诊断入口不生成壁纸。")
         }
     }
 

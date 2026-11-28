@@ -17,7 +17,7 @@ class AutoRefreshWorker(context: Context, params: WorkerParameters) : Worker(con
     override fun doWork(): Result {
         AutoRefreshLog.i(applicationContext, "Worker.doWork start")
         val reason = inputData.getString("reason") ?: "unknown"
-        return when (AutoRefreshRunner.run(applicationContext, reason, "Worker")) {
+        return when (AutoRefreshRunner.run(applicationContext, reason, "Worker", { isStopped })) {
             AutoRefreshRunner.Outcome.SUCCESS -> Result.success()
             AutoRefreshRunner.Outcome.RETRY -> Result.retry()
         }
@@ -78,7 +78,7 @@ object AutoRefreshRunner {
         RETRY
     }
 
-    fun run(context: Context, reason: String, runner: String): Outcome {
+    fun run(context: Context, reason: String, runner: String, isStopped: () -> Boolean = { false }): Outcome {
         if (!AutoRefreshConfig.isEnabled(context)) {
             AutoRefreshLog.i(context, "$runner skip: auto disabled")
             return Outcome.SUCCESS
@@ -89,6 +89,9 @@ object AutoRefreshRunner {
         val wallpaperMode = prefs.getString("wallpaper_mode", "STATS") ?: "STATS"
         val sourceMode = prefs.getString("source_mode", "DURATION") ?: "DURATION"
         AutoRefreshLog.i(context, "$runner config sourceMode=$sourceMode wallpaperMode=$wallpaperMode")
+        if (sourceMode == com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.MODE) {
+            return com.dmer.neoreaderrecords.koreader.KOReaderAutoRefresh.run(context, reason, runner, isStopped)
+        }
         if (
             wallpaperMode == "CALENDAR" &&
             (sourceMode == "WEREAD" || sourceMode == "MIXED") &&
