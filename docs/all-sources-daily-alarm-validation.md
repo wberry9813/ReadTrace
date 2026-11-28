@@ -56,6 +56,16 @@ Leaf5、Android13，通过 USB 覆盖安装并保持连接供电。使用真实�
 
 这次证明设备保留休眠网络时，无须人工解锁即可完成原微信联网生成。图片为 `weread-daily-online.png`，系统与网络前后证据为 `weread-online-before-trigger-*` 和 `weread-online-after-trigger-*`。测试后已在系统页恢复“休眠后Wi-Fi：关闭”，前后电源页记录为 `power-wifi-before.xml` 与 `power-wifi-restored.xml`。
 
+## 熄屏回归与最终状态
+
+恢复每日22:30、SCREEN_OFF和1分钟间隔后，闹钟表确认没有本应用每日任务残留。Neo 于15:06:16.012收到 SCREEN_OFF，15:06:16.462沿原 Worker 和生成器成功保存月历。
+
+微信于15:06:29.676按原规则跳过熄屏联网；解锁事件接受预热，紧接的亮屏事件按原5秒防抖跳过。第一轮等待后仍遇到 DNS 不可用，第二轮接口返回200，15:06:55.828成功保存 network+db 月历。没有修改原3500毫秒等待、3000毫秒重试间隔或五次尝试上限。
+
+最终保留新测试包，并恢复原微信来源、最近30天、圆角卡片、Top5、阅读落库、筛选、字体与绘图参数，前后诊断的 `settings=` 行完全一致。系统电源页文本与测试前也完全一致，休眠后Wi-Fi恢复关闭。KOReader 原库、索引和 history 的摘要仍与此前记录一致，未更改原阅读数据。
+
+最终日志为 `final-auto-refresh.log`，参数对照为 `before-debug.txt` 和 `final-debug.txt`，系统状态为 `final-system.txt`，最终自动图片为 `final-weread-auto.png`。本轮 Neo 和微信均有真机结果，混合及旧本地来源只做调度单元测试，不计作真机通过。
+
 ## 用户验证重点
 
 1. 各来源选择每日模式，核对下次时间；系统能力不足应显示未安排。
