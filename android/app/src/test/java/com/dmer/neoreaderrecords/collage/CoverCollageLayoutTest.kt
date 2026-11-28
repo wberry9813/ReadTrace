@@ -19,6 +19,9 @@ class CoverCollageLayoutTest {
                 val a = tile.box
                 assertTrue(a.left >= 0 && a.top >= 0 && a.right <= 1404.01 && a.bottom <= 1872.01)
                 assertTrue(a.width >= 1 && a.height >= 1)
+                val relativeArea = a.area / (1404f * 1872f) * count
+                assertTrue("cover ${tile.index} is too small: $relativeArea", relativeArea >= .19f)
+                assertTrue("cover ${tile.index} dominates: $relativeArea", relativeArea <= 4.01f)
                 tiles.filter { it.index > tile.index }.forEach { other ->
                     val b = other.box
                     val overlap = max(0f, minOf(a.right, b.right) - maxOf(a.left, b.left)) * max(0f, minOf(a.bottom, b.bottom) - maxOf(a.top, b.top))

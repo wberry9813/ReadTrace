@@ -16,7 +16,7 @@ internal data class CollageBox(val left: Float, val top: Float, val right: Float
 /** Deterministic slicing floorplan: every input gets exactly one tile, without stretching text. */
 internal object CoverCollageLayout {
     data class Tile(val index: Int, val box: CollageBox)
-    private data class Node(val ratio: Double, val index: Int = -1, val vertical: Boolean = false, val first: Node? = null, val second: Node? = null)
+    private data class Node(val ratio: Double, val index: Int = -1, val vertical: Boolean = false, val first: Node? = null, val second: Node? = null, val count: Int = 1)
 
     fun arrange(aspects: List<Float>, width: Int, height: Int): List<Tile> {
         require(width > 0 && height > 0)
@@ -41,29 +41,42 @@ internal object CoverCollageLayout {
         repeat((20000 / aspects.size).coerceIn(200, 2000)) {
             val pool = leaves.toMutableList()
             while (pool.size > 1) {
-                val a = pool.removeAt(random.nextInt(pool.size)); val b = pool.removeAt(random.nextInt(pool.size))
-                val vertical = random.nextBoolean()
+                val a = pool.removeAt(random.nextInt(pool.size))
+                var partner = 0
+                var vertical = false
+                var pairScore = Double.POSITIVE_INFINITY
+                // Pair groups at a similar per-book scale, instead of creating tiny random subtrees.
+                repeat(minOf(pool.size * 2, 16)) {
+                    val candidate = random.nextInt(pool.size)
+                    val b = pool[candidate]
+                    val sideBySide = random.nextBoolean()
+                    val share = if (sideBySide) a.ratio / (a.ratio + b.ratio) else b.ratio / (a.ratio + b.ratio)
+                    val score = abs(ln(share / (1 - share) * b.count / a.count)) + random.nextDouble() * .5
+                    if (score < pairScore) { pairScore = score; partner = candidate; vertical = sideBySide }
+                }
+                val b = pool.removeAt(partner)
                 val ratio = if (vertical) a.ratio + b.ratio else a.ratio * b.ratio / (a.ratio + b.ratio)
-                pool += Node(ratio, vertical = vertical, first = a, second = b)
+                pool += Node(ratio, vertical = vertical, first = a, second = b, count = a.count + b.count)
             }
             val root = pool.single()
             val distortion = abs(ln(root.ratio / (width.toDouble() / height)))
             if (distortion > 1) return@repeat
             val tiles = mutableListOf<Tile>()
             walk(root, CollageBox(0f, 0f, width.toFloat(), height.toFloat()), tiles)
-            if (tiles.any { it.box.width < 1 || it.box.height < 1 }) return@repeat
-            val score = distortion * 30 + tiles.sumOf {
-                val fraction = it.box.area / (width.toDouble() * height)
-                max(0.0, .35 / aspects.size - fraction) * 60 + max(0.0, fraction - .22) * 10
-            }
+            val relativeAreas = tiles.map { it.box.area / (width.toDouble() * height) * aspects.size }
+            if (tiles.any { it.box.width < 1 || it.box.height < 1 } || relativeAreas.any { it < .2 || it > 4 }) return@repeat
+            val score = distortion * 6 + relativeAreas.sumOf { ln(it) * ln(it) } / aspects.size * 4
             if (score < bestScore) { bestScore = score; best = tiles }
         }
         return best ?: run {
             val columns = kotlin.math.ceil(kotlin.math.sqrt(aspects.size * width.toDouble() / height)).toInt().coerceAtLeast(1)
             val rows = (aspects.size + columns - 1) / columns
-            aspects.indices.map { i ->
-                val row = i / columns; val count = minOf(columns, aspects.size - row * columns); val col = i % columns
-                Tile(i, CollageBox(col * width.toFloat() / count, row * height.toFloat() / rows, (col + 1) * width.toFloat() / count, (row + 1) * height.toFloat() / rows))
+            var index = 0
+            (0 until rows).flatMap { row ->
+                val count = aspects.size / rows + if (row < aspects.size % rows) 1 else 0
+                (0 until count).map { col ->
+                    Tile(index++, CollageBox(col * width.toFloat() / count, row * height.toFloat() / rows, (col + 1) * width.toFloat() / count, (row + 1) * height.toFloat() / rows))
+                }
             }
         }
     }
