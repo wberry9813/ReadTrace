@@ -407,11 +407,13 @@ object AutoWallpaperGenerator {
     }
 
     fun buildWeReadCalendarPreviewFromPrefs(context: Context, sourceMark: String = "W"): PreviewResult? {
-        return runCatching {
-            val syncOk = WeReadReadingSync.syncCurrentMonth(context, "calendar_preview")
-            val s = readSettings(context)
-            buildWeReadCalendarPreviewForSettings(context, s, sourceMark, syncOk)
-        }.getOrNull()
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use { statusContext ->
+            runCatching {
+                val syncOk = WeReadReadingSync.syncCurrentMonth(context, "calendar_preview", statusContext)
+                val s = readSettings(context)
+                buildWeReadCalendarPreviewForSettings(context, s, sourceMark, syncOk, statusContext)
+            }.getOrNull()
+        }
     }
 
     fun buildMixedPreviewFromPrefs(context: Context, sourceMark: String = "A"): PreviewResult? {
@@ -441,10 +443,19 @@ object AutoWallpaperGenerator {
         context: Context,
         s: AutoSettings,
         sourceMark: String
+    ): PreviewResult? = WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+        buildMixedCalendarPreviewForSettings(context, s, sourceMark, it)
+    }
+
+    private fun buildMixedCalendarPreviewForSettings(
+        context: Context,
+        s: AutoSettings,
+        sourceMark: String,
+        statusContext: WeReadStatusContext
     ): PreviewResult? {
         val range = resolvePeriodRange(s)
         val frame = calendarFrameForSettings(s, range)
-        val syncOk = WeReadReadingSync.syncCurrentMonth(context, "mixed_calendar_preview")
+        val syncOk = WeReadReadingSync.syncCurrentMonth(context, "mixed_calendar_preview", statusContext)
         val localData = buildLocalCalendarData(context, s)
         val weReadData = buildStoredWeReadCalendarData(
             context = context,
@@ -452,7 +463,8 @@ object AutoWallpaperGenerator {
             monthStart = frame.monthStart,
             monthEnd = frame.monthEnd,
             weekRows = frame.weekRows,
-            gridStart = frame.gridStart
+            gridStart = frame.gridStart,
+            statusContext = statusContext
         )
         val data = mergeCalendarData(localData, weReadData, s) ?: return null
         val bmp = drawCalendarWallpaper(context, data, s, sourceMark)
@@ -706,7 +718,8 @@ object AutoWallpaperGenerator {
         context: Context,
         s: AutoSettings,
         sourceMark: String,
-        syncOk: Boolean
+        syncOk: Boolean,
+        statusContext: WeReadStatusContext
     ): PreviewResult? {
         val range = resolvePeriodRange(s)
         val frame = calendarFrameForSettings(s, range)
@@ -716,7 +729,8 @@ object AutoWallpaperGenerator {
             frame.monthStart,
             frame.monthEnd,
             frame.weekRows,
-            frame.gridStart
+            frame.gridStart,
+            statusContext
         ) ?: return null
         val bmp = drawCalendarWallpaper(context, data, s, sourceMark)
         val activeDays = data.cells.count { it.inMonth && it.totalMs > 0L }
@@ -738,17 +752,22 @@ object AutoWallpaperGenerator {
         monthStart: Long,
         monthEnd: Long,
         weekRows: Int,
-        gridStart: Long
+        gridStart: Long,
+        statusContext: WeReadStatusContext
     ): CalendarBuildData? {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val startDate = dateFmt.format(Date(monthStart))
         val endDate = dateFmt.format(Date(monthEnd))
         val totals = ReadingDataStore.queryDailyTotals(context, "WEREAD", startDate, endDate)
         val records = ReadingDataStore.queryDailyBooks(context, "WEREAD", startDate, endDate)
+            .map { record ->
+                // 展示当前状态，不改写历史阅读日期/时长，也不伪造新的阅读事件。
+                record.copy(status = statusContext.resolve(
+                    record.bookKey, hasReadingEvidence = record.lastSeenAt > 0L || record.durationMs > 0L
+                ).status)
+            }
             .filter { record ->
-                (s.includeUnread || record.status != 0) &&
-                    (s.readingFilterMode != "READING_ONLY" || record.status == 1) &&
-                    (s.readingFilterMode != "FINISHED_ONLY" || record.status == 2)
+                WeReadBookStatusPolicy.matches(record.status, s.includeUnread, s.readingFilterMode)
             }
         if (totals.isEmpty() && records.isEmpty()) {
             AutoRefreshLog.i(context, "WeRead calendar database empty range=$startDate~$endDate")
@@ -1201,6 +1220,12 @@ object AutoWallpaperGenerator {
     }
 
     private fun buildWeReadStatsForSettings(context: Context, s: AutoSettings): WeReadBuildData? {
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+            buildWeReadStatsForSettings(context, s, it)
+        }
+    }
+
+    private fun buildWeReadStatsForSettings(context: Context, s: AutoSettings, statusContext: WeReadStatusContext): WeReadBuildData? {
         val range = resolvePeriodRange(s) ?: return null
         val monthStarts = monthStartsBetween(range.first, range.second)
         if (monthStarts.isEmpty()) return null
@@ -1218,7 +1243,7 @@ object AutoWallpaperGenerator {
                 AutoRefreshLog.i(context, "WeRead range fetch failed period=${s.periodMode} month=${fmt(monthStart)} detail=${stats.detail}")
                 return null
             }
-            persistWeReadMonthlyStats(context, monthStart, stats)
+            persistWeReadMonthlyStats(context, monthStart, stats, statusContext = statusContext)
             stats.buckets.forEach { (bucketSec, seconds) ->
                 val bucketStart = startOfDayMs(bucketSec * 1000L)
                 if (bucketStart in range.first..range.second) {
@@ -1250,7 +1275,7 @@ object AutoWallpaperGenerator {
             key,
             bookMap.values
                 .sortedByDescending { it.readSeconds }
-                .map { toWeReadBookItem(context, key, it) to it.readSeconds * 1000L }
+                .map { toWeReadBookItem(it, statusContext) to it.readSeconds * 1000L }
                 .filter { matchesReadingFilter(it.first, s) }
                 .take(s.topN),
             s,
@@ -1266,6 +1291,12 @@ object AutoWallpaperGenerator {
     }
 
     private fun buildMixedStatsForSettings(context: Context, s: AutoSettings): WeReadBuildData? {
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+            buildMixedStatsForSettings(context, s, it)
+        }
+    }
+
+    private fun buildMixedStatsForSettings(context: Context, s: AutoSettings, statusContext: WeReadStatusContext): WeReadBuildData? {
         val range = resolvePeriodRange(s) ?: return null
         val localEvents = collectDurationEvents(context.contentResolver, range.first, range.second, s.minDurationMinutes)
         val weReadEvents = mutableListOf<Pair<Long, Long>>()
@@ -1280,7 +1311,7 @@ object AutoWallpaperGenerator {
                 weReadFailures.add("${fmt(monthStart)} ${stats.detail.take(80)}")
                 return@forEach
             }
-            persistWeReadMonthlyStats(context, monthStart, stats)
+            persistWeReadMonthlyStats(context, monthStart, stats, statusContext = statusContext)
             stats.buckets.forEach { (bucketSec, seconds) ->
                 val bucketStart = startOfDayMs(bucketSec * 1000L)
                 if (bucketStart in range.first..range.second) {
@@ -1304,7 +1335,7 @@ object AutoWallpaperGenerator {
             .map { it.first to it.second }
         val weReadBooks = weReadBookScores.values
             .map { (book, scoreMs) ->
-                toWeReadBookItem(context, key, book).copy(durationText = formatDuration(scoreMs, s.timeUnit), menuPriceText = menuPriceText(scoreMs)) to scoreMs
+                toWeReadBookItem(book, statusContext).copy(durationText = formatDuration(scoreMs, s.timeUnit), menuPriceText = menuPriceText(scoreMs)) to scoreMs
             }
             .filter { matchesReadingFilter(it.first, s) }
         val mergedBooks = enrichExcerptMenuBooks(context, key, mergeScoredBooksWithScores(localBooks + weReadBooks, s.topN, s.timeUnit), s, fetchWeReadExcerpt = true)
@@ -1326,7 +1357,8 @@ object AutoWallpaperGenerator {
         context: Context,
         monthStartMs: Long,
         stats: WeReadClient.WallpaperStatsResult,
-        captureSnapshot: Boolean = true
+        captureSnapshot: Boolean = true,
+        statusContext: WeReadStatusContext? = null
     ) {
         if (!stats.ok) return
         if (!AutoRefreshConfig.isReadingDataStoreEnabled(context)) {
@@ -1406,7 +1438,7 @@ object AutoWallpaperGenerator {
             "WeRead data store persisted period=$periodStart~$periodEnd daily=${totals.size}/$totalsWritten candidates=${periodBooks.size}/$booksWritten totalDaily=${ReadingDataStore.countDailyTotals(context, "WEREAD")} totalCandidates=${ReadingDataStore.countPeriodBooks(context, "WEREAD")}"
         )
         if (captureSnapshot) {
-            WeReadReadingSync.captureCurrentMonth(context, monthStartMs, stats)
+            WeReadReadingSync.captureCurrentMonth(context, monthStartMs, stats, statusContext)
         }
     }
 
@@ -1518,39 +1550,26 @@ object AutoWallpaperGenerator {
         }.sortedByDescending { it.second }
     }
 
-    private fun toWeReadBookItem(context: Context, apiKey: String, book: WeReadClient.WallpaperBook): BookItem {
-        val progress = if (book.bookId.isNotBlank()) {
-            WeReadClient.fetchBookProgress(context, apiKey, book.bookId)
-        } else {
-            null
-        }
-        val progressValue = progress?.progressPercent
-        val progressText = progressValue?.let { "${it.coerceIn(0, 100)}%" }
-        val status = when {
-            progressValue != null && progressValue >= 100 -> 2
-            progressValue != null && progressValue > 0 -> 1
-            book.readSeconds > 0L -> 1
-            else -> 0
-        }
+    private fun toWeReadBookItem(book: WeReadClient.WallpaperBook, statusContext: WeReadStatusContext): BookItem {
+        val progress = statusContext.progress(book.bookId)
+        val resolved = statusContext.resolve(
+            book.bookId, progress?.takeIf { it.ok }?.progressPercent, book.readSeconds > 0L
+        )
+        val progressText = resolved.progressPercent?.let { "$it%" } ?: "未知"
         val durationSeconds = progress?.recordReadingSeconds?.takeIf { it > 0L } ?: book.readSeconds
         return BookItem(
             bookId = book.bookId,
             title = book.title,
             author = book.author,
             progress = null,
-            status = status,
+            status = resolved.status,
             progressText = progressText,
             durationText = WeReadClient.formatSeconds(durationSeconds)
         )
     }
 
     private fun matchesReadingFilter(book: BookItem, s: AutoSettings): Boolean {
-        if (!s.includeUnread && book.status == 0) return false
-        return when (s.readingFilterMode) {
-            "READING_ONLY" -> book.status == 1
-            "FINISHED_ONLY" -> book.status == 2
-            else -> true
-        }
+        return WeReadBookStatusPolicy.matches(book.status, s.includeUnread, s.readingFilterMode)
     }
 
     private fun mergeScoredBooks(items: List<Pair<BookItem, Long>>, limit: Int, unit: String): List<BookItem> {
@@ -2643,11 +2662,7 @@ object AutoWallpaperGenerator {
         var y = area.top + pad + titlePaint.textSize
         drawFittedText(canvas, featured.item.title, textLeft, y, titlePaint, textW, Paint.Align.LEFT, 0.68f)
         y += titlePaint.textSize * 0.92f
-        val status = when (featured.item.status) {
-            2 -> "读完"
-            0 -> "未读"
-            else -> "在读"
-        }
+        val status = WeReadBookStatusPolicy.label(featured.item.status, compact = true)
         val author = featured.item.author?.takeIf { it.isNotBlank() } ?: "未知作者"
         val meta = "$author · ${compactDuration(featured.durationMs)} · $status"
         drawFittedText(canvas, meta, textLeft, y, metaPaint, textW, Paint.Align.LEFT, 0.76f)
@@ -3005,7 +3020,7 @@ object AutoWallpaperGenerator {
                 }
                 if (s0.showProgressStatus) {
                     y += s(50f)
-                    val st = when (b.status) { 2 -> "已读完"; 1 -> "阅读中"; else -> "未读" }
+                    val st = WeReadBookStatusPolicy.label(b.status)
                     val value = b.progressText ?: formatProgress(b.progress, s0.progressMode)
                     val duration = if (s0.showBookDuration && !b.durationText.isNullOrBlank()) "  时长:${b.durationText}" else ""
                     drawFittedText(c, "进度:$value  状态:$st$duration", titleX, y, mono, (rightEdge - titleX).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.78f)
