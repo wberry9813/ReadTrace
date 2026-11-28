@@ -407,8 +407,10 @@ Release APK 输出位置：
 android/app/build/outputs/apk/release/
 ```
 
-### KOReader 读取诊断 实验
+### KOReader 数据来源 实验
 
 开发分支新增入口：设置 → 数据与统计 → KOReader 读取诊断（实验）。可读取本机可访问的 `statistics.sqlite3`，查看历史总量、日期范围书单和日级分组；日期都留空时读取全部历史。不会套用 Neo 的一分钟单次记录阈值。
 
-当前仅支持可访问的文件路径；发现非空 WAL/事务日志或读取期间文件变化时停止，并提示正常退出 KOReader 后重试。尚未支持 SAF、读完标记、进度、封面、壁纸生成或 KOReader 自动刷新。此功能未合入正式发布线，测试及 Leaf5 真实数据对照见 [KOReader 诊断验证记录](docs/koreader-reader-probe-validation.md)。
+设置 → 数据来源 → KOReader，支持手动刷新预览、生成统计壁纸和月历，暂不加入混合来源。统计按所选周期内的逐页记录汇总；月历复用原周期规则。不依赖“启用阅读数据落库”，也不套用 Neo 的最小时长阈值。状态、进度显示未知，封面使用书名占位，暂不提供读完状态筛选或摘录。
+
+当前仅支持可访问的文件路径；发现非空 WAL/事务日志或读取期间文件变化时停止，并提示正常退出 KOReader 后重试。尚未支持 SAF、读完标记、进度和真实封面。KOReader 来源暂停自动刷新，保留原自动设置，切回其它来源后恢复。此功能未合入正式发布线，见 [读取模块验证](docs/koreader-reader-probe-validation.md)及[壁纸来源接入验证](docs/koreader-wallpaper-validation.md)。
