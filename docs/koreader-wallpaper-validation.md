@@ -50,6 +50,16 @@ Release 构建、R8 和 lintVital 通过，生成 arm64-v8a 与 armeabi-v7a APK�
 | 关闭App阅读落库 | 全历史统计及两种8月月历仍可正常生成 |
 | 错误统计库路径 | 明确读取失败，旧预览清空，保存壁纸SHA-256不变 |
 
+最终包还验证了诊断页路径同步：在诊断入口将真实库路径改成 `/sdcard/koreader/settings/statistics.sqlite3` 后读取成功，返回主设置页能同步显示新路径，不会被旧输入覆盖。设置页与诊断入口共享路径偏好，返回时先同步路径，再进行原有字体等界面维护。
+
+KOReader 来源下真实熄屏进入 Dozing，自动服务未运行；唤醒前后壁纸SHA-256相同。恢复原混合来源后，自动服务重新运行，完成一次真实熄屏和解锁周期：
+
+- 12:35:06收到SCREEN_OFF，12:35:07 Worker识别MIXED/CALENDAR并按原规则跳过熄屏联网。
+- 12:35:25解锁，原预热任务开始；第一次DNS解析失败，保留旧图并进入原重试流程。
+- 12:35:32第二次请求，微信统计和书架读取成功；12:35:34保存壁纸，日志为network+db、ROUNDED_CARD、8条日级书籍记录、fallback=false，Worker成功结束。
+
+真机最终恢复混合来源、最近30天、圆角卡片、READING_ONLY、Top5、启用阅读落库，以及原SCREEN_OFF自动模式和1分钟间隔。自定义日期也恢复为原5月21日至6月11日。KOReader的statistics.sqlite3、bookinfo_cache.sqlite3和history.lua三个SHA-256与安装前完全相同，值见只读诊断记录。原混合壁纸已由此次自动任务重新生成，设备保留新测试包。
+
 真实书名、数据库、PNG截图及完整日志仅保存在本机临时目录 `/private/tmp/readtrace-koreader-wallpaper-device-tnMkJ3/`，不纳入Git。临时目录不是永久归档。
 
 ## 后续测试重点
