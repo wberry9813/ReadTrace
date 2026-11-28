@@ -40,7 +40,7 @@ class KOReaderDiagnosticsActivity : Activity() {
         }
         root.addView(Button(this).apply { text = "返回壁纸设置"; setOnClickListener { finish() } })
         label("KOReader 只读诊断（实验）", 24f)
-        label("仅按按钮读取本机统计库，不接入壁纸、落库或自动刷新。需要App有该文件的读取权限；暂不支持SAF目录。发现非空WAL/事务日志会停止，请正常退出KOReader落盘后再试。")
+        label("此入口仅诊断统计库，不生成壁纸或写入阅读记录；壁纸请在设置中选择KOReader来源后手动生成。需要App有该文件的读取权限；暂不支持SAF目录。发现非空WAL/事务日志会停止，请正常退出KOReader落盘后再试。")
         val prefs = getSharedPreferences("koreader_diagnostics", Context.MODE_PRIVATE)
         fun field(hint: String, value: String) = EditText(this).apply {
             this.hint = hint; setText(value); textSize = 16f; setTextColor(Color.BLACK)
