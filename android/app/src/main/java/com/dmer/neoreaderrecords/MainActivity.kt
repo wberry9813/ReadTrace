@@ -85,9 +85,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var weekStartText: TextView
     private lateinit var weekEndText: TextView
     private lateinit var sourceGroup: RadioGroup
+    private lateinit var koreaderPathInput: EditText
+    private var isBuildingKOReader = false
     private lateinit var periodGroup: RadioGroup
     private lateinit var progressModeGroup: RadioGroup
     private lateinit var readingFilterGroup: RadioGroup
+    private lateinit var koreaderReadingFilterGroup: RadioGroup
     private lateinit var timeUnitGroup: RadioGroup
     private lateinit var wallpaperModeGroup: RadioGroup
     private lateinit var statsTemplateGroup: RadioGroup
@@ -230,7 +233,7 @@ class MainActivity : ComponentActivity() {
         val coverBooks: LinkedHashSet<String> = linkedSetOf()
     )
 
-    enum class DataSourceMode { DURATION, PATH_SESSION, METADATA_ACCESS, WEREAD, MIXED }
+    enum class DataSourceMode { DURATION, PATH_SESSION, METADATA_ACCESS, WEREAD, MIXED, KOREADER }
     enum class PeriodMode { TODAY, YESTERDAY, THIS_WEEK, LAST_WEEK, THIS_MONTH, LAST_7_DAYS, LAST_30_DAYS, CUSTOM }
     enum class ReadingFilterMode { ALL, READING_ONLY, FINISHED_ONLY }
     enum class ChartStyleMode { LINE, BAR }
@@ -333,6 +336,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Return from permission/settings pages: refresh font scan and preview context.
         if (!isInitializingUi) {
+            // 诊断入口也可修改统计库路径，返回后同步，避免旧输入覆盖已保存的新路径。
+            if (::koreaderPathInput.isInitialized) {
+                val path = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this)
+                if (koreaderPathInput.text.toString() != path) koreaderPathInput.setText(path)
+            }
             validateFontTreePermission()
             reloadFontsFromSources()
             updateAutoRuntimeState()
@@ -1124,9 +1132,10 @@ class MainActivity : ComponentActivity() {
         val sourceOptions = listOf(
             1001 to "Neo 阅读器\n读取文石本地阅读记录",
             1004 to "微信读书\n联网读取微信统计与封面",
-            1005 to "混合来源\n合并本地和微信数据"
+            1005 to "混合来源\n合并本地和微信数据",
+            1006 to "KOReader\n本地统计（支持自动刷新）"
         )
-        val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.MIXED.name)
+        val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.MIXED.name, DataSourceMode.KOREADER.name)
         sourceGroup = makeRadioGroup(sourceOptions, selectedId(prefs.getString("source_mode", DataSourceMode.DURATION.name) ?: DataSourceMode.DURATION.name, 1001, sourceOptions, sourceNames))
 
         val wallpaperOptions = listOf(
@@ -1245,6 +1254,8 @@ class MainActivity : ComponentActivity() {
         val readingFilterOptions = listOf(6001 to "全部\n不按状态过滤", 6002 to "仅在读\n只显示没读完", 6003 to "仅已读完\n只显示已完成")
         val readingFilterNames = listOf(ReadingFilterMode.ALL.name, ReadingFilterMode.READING_ONLY.name, ReadingFilterMode.FINISHED_ONLY.name)
         readingFilterGroup = makeRadioGroup(readingFilterOptions, selectedId(prefs.getString("reading_filter_mode", ReadingFilterMode.ALL.name) ?: ReadingFilterMode.ALL.name, 6001, readingFilterOptions, readingFilterNames), RadioGroup.HORIZONTAL)
+        val koreaderFilterOptions = readingFilterOptions.map { (id, label) -> id + 600 to label }
+        koreaderReadingFilterGroup = makeRadioGroup(koreaderFilterOptions, selectedId(prefs.getString("koreader_reading_filter_mode", "ALL") ?: "ALL", 6601, koreaderFilterOptions, readingFilterNames), RadioGroup.HORIZONTAL)
 
         val progressOptions = listOf(6101 to "页数\n例如32/198", 6102 to "百分比\n例如16%")
         val progressNames = listOf("PAGES", "PERCENT")
@@ -1307,7 +1318,7 @@ class MainActivity : ComponentActivity() {
         val yAxisNames = listOf(YAxisMode.AUTO.name, YAxisMode.FIXED.name)
         yAxisModeGroup = makeRadioGroup(yAxisOptions, selectedId(prefs.getString("y_axis_mode", YAxisMode.AUTO.name) ?: YAxisMode.AUTO.name, 7101, yAxisOptions, yAxisNames), RadioGroup.HORIZONTAL)
 
-        val autoOptions = listOf(8001 to "每日定时一次（推荐）\n省电，适合稳定更新", 8002 to "熄屏触发\n更及时，但更耗电")
+        val autoOptions = listOf(8001 to "每日自动刷新\n系统调度，可能延后", 8002 to "熄屏触发\n更及时，但更耗电")
         val autoNames = listOf(AutoRefreshConfig.MODE_DAILY, AutoRefreshConfig.MODE_SCREEN_OFF)
         autoModeGroup = makeRadioGroup(autoOptions, selectedId(prefs.getString(AutoRefreshConfig.KEY_AUTO_MODE, AutoRefreshConfig.MODE_DAILY) ?: AutoRefreshConfig.MODE_DAILY, 8001, autoOptions, autoNames))
 
@@ -1342,6 +1353,12 @@ class MainActivity : ComponentActivity() {
         root.addView(hiddenHost)
 
         addSectionTitle("数据与统计", "周期、数据来源、设备尺寸与时长单位")
+        root.addView(Button(this).apply {
+            text = "KOReader 读取诊断（实验）"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, com.dmer.neoreaderrecords.koreader.KOReaderDiagnosticsActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bindToggle("启用阅读数据落库", readingDataStoreCheck)
         addHint("说明：默认关闭以降低低性能墨水屏设备的历史扫描、封面缓存和数据库写入开销。开启后会在启动、解锁或定时任务中维护 Neo 与微信读书日级记录，供微信/混合月历持续积累历史；关闭不会删除已有数据，Neo 月历仍可实时读取，微信和混合月历只能手动查看已有缓存，自动任务会保留现有壁纸。")
         val booxDevicePresetRow = bindRadioChoiceRow("阅读器尺寸预设", booxDevicePresetGroup, booxDevicePresetOptions)
@@ -1353,6 +1370,9 @@ class MainActivity : ComponentActivity() {
         val periodSegment = bindSegmented("统计周期", periodGroup, periodOptions, isVertical = false)
         addHint("说明：选择账单统计哪一段时间；自定义模式会显示起止日期选择。月历封面墙复用这个周期：选择“本月”时显示当前自然月；选择“最近30天”或其它周期时，会显示该周期结束日期所在月份的月历。")
         val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
+        koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
+        val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
+        val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。独立于混合来源及App落库，不读取摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
         addHint("说明：Neo 阅读器读取文石本地数据库，适合离线使用；微信读书需要联网读取 API；混合来源会把本地和微信的统计时长相加，书单按阅读时长合并排序，封面按最近阅读来源选择，失败时回退另一来源。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
@@ -1402,6 +1422,8 @@ class MainActivity : ComponentActivity() {
         val includeUnreadRow = bindToggle("最近阅读包含未读（readingStatus=0）", includeUnreadCheck)
         addHint("说明：关闭后会尽量排除只进过书库但没真正开始读的书。")
         val readingFilterSegment = bindSegmented("书单筛选（状态）", readingFilterGroup, readingFilterOptions, isVertical = false)
+        val koreaderFilterSegment = bindSegmented("KOReader书单筛选（独立保存）", koreaderReadingFilterGroup, koreaderFilterOptions, isVertical = false)
+        val koreaderFilterHint = addHint("KOReader：默认全部；仅在读只含明确在读，读完与搁置、未知分开处理；仅已读完只认明确读完标记。筛选只影响书单，总时长仍统计完整周期。这里显示当前状态，不代表历史当天状态。")
         val topNSlider = bindSlider("Top N（最多显示书籍数量）", topNInput, 1, 5)
         addHint("说明：默认最多5本；如果底部还要显示图表和条码，3本会更宽松。")
         val minDurationSlider = bindSlider("最小时长阈值（分钟，作用于“按阅读时长事件”）", minDurationInput, 0, 240)
@@ -1467,6 +1489,7 @@ class MainActivity : ComponentActivity() {
         val autoToggleRow = bindToggle("启用自动刷新与自动覆盖保存", autoRefreshCheck)
         addHint("说明：开启后 App 会按自动模式覆盖保存同一张壁纸图片。")
         val autoModeSegment = bindSegmented("自动刷新模式", autoModeGroup, autoOptions, isVertical = true)
+        addHint("每日模式由系统安排执行，休眠时可能推迟，不保证准点；后台受限时可能无法执行，可用下方入口检查。")
         val autoDailyRow = bindInputRow("每日执行时间", { normalizeDailyTime(autoDailyTimeInput.text.toString()) }) { openDailyTimePicker() }.first
         val autoDailyValue = autoDailyRow.getChildAt(1) as TextView
         autoDailyTimeInput.addTextChangedListener(object : TextWatcher {
@@ -1489,6 +1512,10 @@ class MainActivity : ComponentActivity() {
             root.addView(this)
         }
         val autoWarningText = addHint("提示：熄屏触发会增加唤醒次数与耗电；NeoReader 常在退出当前书籍/会话落库后才更新元数据，所以可能出现“本次锁屏仍是旧封面、下次锁屏生效”的现象。")
+        root.addView(Button(this).apply {
+            text = "检查后台与定时权限"
+            setOnClickListener { BackgroundExecutionDiagnostics.show(this@MainActivity) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
@@ -1663,6 +1690,28 @@ class MainActivity : ComponentActivity() {
             customWidthRow.visibility = if (customSize) View.VISIBLE else View.GONE
             customHeightRow.visibility = if (customSize) View.VISIBLE else View.GONE
 
+            val koReader = sourceGroup.checkedRadioButtonId == 1006
+            koreaderPathRow.visibility = if (koReader) View.VISIBLE else View.GONE
+            koreaderHint.visibility = if (koReader) View.VISIBLE else View.GONE
+            includeUnreadRow.visibility = if (koReader) View.GONE else View.VISIBLE
+            readingFilterSegment.visibility = if (koReader) View.GONE else View.VISIBLE
+            koreaderFilterSegment.visibility = if (koReader) View.VISIBLE else View.GONE
+            koreaderFilterHint.visibility = if (koReader) View.VISIBLE else View.GONE
+            minDurationSlider.visibility = if (koReader) View.GONE else View.VISIBLE
+            fun restrictKOReaderModes(view: View) {
+                if (view is TextView && wallpaperOptions.any { it.first in listOf(1202, 1203) && it.second == view.text.toString() }) {
+                    view.visibility = if (koReader) View.GONE else View.VISIBLE
+                }
+                if (view is ViewGroup) for (i in 0 until view.childCount) restrictKOReaderModes(view.getChildAt(i))
+            }
+            restrictKOReaderModes(wallpaperModeSegment)
+            if (koReader && wallpaperModeGroup.checkedRadioButtonId in listOf(1202, 1203)) {
+                // 这些单选框使用运行时ID，直接选中已有控件，不把数字当作资源ID传入。
+                for (i in 0 until wallpaperModeGroup.childCount) {
+                    val radio = wallpaperModeGroup.getChildAt(i) as? RadioButton ?: continue
+                    if (radio.id == 1201) radio.isChecked = true
+                }
+            }
             val coverOptsVisible = wallpaperModeGroup.checkedRadioButtonId == 1202 || wallpaperModeGroup.checkedRadioButtonId == 1203
             coverFitSegment.visibility = if (coverOptsVisible) View.VISIBLE else View.GONE
             val statsVisible = wallpaperModeGroup.checkedRadioButtonId == 1201
@@ -1752,6 +1801,10 @@ class MainActivity : ComponentActivity() {
         updateAutoRefreshHint()
         updateAutoRuntimeState()
         attachAutoRefreshListeners()
+        sourceGroup.setOnCheckedChangeListener { _, _ ->
+            updateConditionalVisibility()
+            if (!isInitializingUi) applySettingsPreview()
+        }
 
         scroll.addView(root)
         return scroll
@@ -1773,13 +1826,20 @@ class MainActivity : ComponentActivity() {
         showPeakLabelCheck.setOnCheckedChangeListener { _, _ ->
             if (!isInitializingUi) applySettingsPreview()
         }
-        sourceGroup.setOnCheckedChangeListener { _, _ ->
-            if (!isInitializingUi) applySettingsPreview()
-        }
+        koreaderPathInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!isInitializingUi) applySettingsPreview()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         coverFitModeGroup.setOnCheckedChangeListener { _, _ ->
             if (!isInitializingUi) applySettingsPreview()
         }
         readingFilterGroup.setOnCheckedChangeListener { _, _ ->
+            if (!isInitializingUi) applySettingsPreview()
+        }
+        koreaderReadingFilterGroup.setOnCheckedChangeListener { _, _ ->
             if (!isInitializingUi) applySettingsPreview()
         }
         progressModeGroup.setOnCheckedChangeListener { _, _ ->
@@ -1896,6 +1956,13 @@ class MainActivity : ComponentActivity() {
         val settings = readSettingsFromUi()
         saveSettings(settings)
         saveAndApplyAutoRefreshSettings()
+        if (settings.sourceMode == DataSourceMode.KOREADER) {
+            previewBitmap = null
+            statusText.text = "KOReader 参数已保存，可手动刷新预览或生成壁纸；自动刷新在所选时机执行。"
+            changeStateText.text = "状态: KOReader 参数已保存｜尺寸: ${wallpaperSizeDisplayText(settings)}"
+            refreshPreview()
+            return
+        }
         if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
             previewPresetText = wallpaperSizeDisplayText(settings)
             val label = if (settings.sourceMode == DataSourceMode.MIXED) "混合来源" else "微信读书来源"
@@ -1971,6 +2038,10 @@ class MainActivity : ComponentActivity() {
 
     private fun generateAndSaveFromCurrentSettings() {
         val settings = readSettingsFromUi()
+        if (settings.sourceMode == DataSourceMode.KOREADER) {
+            buildKOReaderWallpaper(save = true)
+            return
+        }
         if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
             generateWeReadWallpaper()
             return
@@ -2016,13 +2087,17 @@ class MainActivity : ComponentActivity() {
             autoDailyTimeInput.setSelection(dailyTime.length)
         }
         updateAutoRefreshHint()
-        updateAutoRuntimeState()
         AutoRefreshScheduler.reschedule(this)
+        updateAutoRuntimeState()
         AutoRefreshRuntime.sync(this)
         AutoRefreshLog.i(this, "auto settings updated: enabled=$isEnabled mode=$mode dailyTime=$dailyTime minInterval=$minInterval")
     }
 
     private fun updateAutoRefreshHint() {
+        if (::sourceGroup.isInitialized && sourceGroup.checkedRadioButtonId == 1006) {
+            autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日使用独立定时，需系统允许后台与定时，是否安排请看下方状态。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
+            return
+        }
         val mode = if (::autoModeGroup.isInitialized && autoModeGroup.checkedRadioButtonId == 8002) "熄屏触发" else "每日定时"
         autoModeHintText.text = if (::autoRefreshCheck.isInitialized && autoRefreshCheck.isChecked) {
             "当前自动模式：$mode，熄屏最小间隔=${autoMinIntervalInput.text}"
@@ -2034,6 +2109,10 @@ class MainActivity : ComponentActivity() {
     private fun updateAutoRuntimeState() {
         if (!::autoStateText.isInitialized) return
         val p = getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        if (p.getString("source_mode", "") == "KOREADER") {
+            autoStateText.text = com.dmer.neoreaderrecords.koreader.KOReaderAutoRefresh.runtimeText(this)
+            return
+        }
         val enabled = p.getBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, true)
         val mode = p.getString(AutoRefreshConfig.KEY_AUTO_MODE, AutoRefreshConfig.MODE_DAILY) ?: AutoRefreshConfig.MODE_DAILY
         val dailyTime = p.getString(AutoRefreshConfig.KEY_DAILY_TIME, "22:30") ?: "22:30"
@@ -2062,6 +2141,7 @@ class MainActivity : ComponentActivity() {
             "按每日定时运行（$dailyTime）"
         }
         autoStateText.text = "自动状态：$runtimeHint\n最近触发：$lastTime（$lastReason）\n当前参数：模式=$mode，定时=$dailyTime，熄屏间隔=${minInterval}分钟"
+        DailyRefreshScheduler.statusText(this).let { if (it.isNotBlank()) autoStateText.append("\n$it") }
     }
 
     private fun updateReleaseStatusFromCache() {
@@ -2473,6 +2553,50 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun buildKOReaderWallpaper(save: Boolean) {
+        if (isBuildingKOReader) return
+        val settings = readSettingsFromUi()
+        saveSettings(settings)
+        val sourcePath = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this)
+        isBuildingKOReader = true
+        changeStateText.text = "状态: 正在读取 KOReader..."
+        Thread {
+            val result = runCatching { AutoWallpaperGenerator.buildKOReaderPreviewFromPrefs(applicationContext) }
+            runOnUiThread {
+                isBuildingKOReader = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (readSettingsFromUi() != settings || koreaderPathInput.text.toString().trim() != sourcePath) {
+                    result.getOrNull()?.bitmap?.recycle()
+                    changeStateText.text = "状态: 参数已更改，请重新刷新预览"
+                    return@runOnUiThread
+                }
+                result.onSuccess { preview ->
+                    previewBitmap = preview.bitmap
+                    previewPresetText = wallpaperSizeDisplayText(settings)
+                    val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
+                    if (saved?.ok == true) lastSavedPath = saved.path
+                    val state = when {
+                        saved == null -> "预览已更新（未写入文件）"
+                        !saved.ok -> "保存失败：${saved.detail}"
+                        saved.fallback -> "已保存，请核对系统壁纸：${saved.detail}"
+                        else -> "已生成并保存：${saved.path}"
+                    }
+                    statusText.text = "KOReader $state\n${preview.summary}"
+                    changeStateText.text = "状态: KOReader $state｜尺寸: $previewPresetText"
+                    refreshPreview()
+                    showPreviewPage()
+                }.onFailure { error ->
+                    previewBitmap = null
+                    statusText.text = "KOReader 读取失败：${error.message ?: error.javaClass.simpleName}\n未覆盖已保存的壁纸，请检查路径、存储权限，并退出KOReader当前书籍后重试。"
+                    changeStateText.text = "状态: KOReader 读取失败，未覆盖壁纸"
+                    AutoRefreshLog.e(this, "KOReader wallpaper failed", error)
+                    refreshPreview()
+                    showPreviewPage()
+                }
+            }
+        }.start()
+    }
+
     private fun previewWeReadWallpaper() {
         if (isTestingWeRead) return
         saveWeReadApiKeyFromUi()
@@ -2810,6 +2934,10 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshPreviewData() {
         val settings = readSettingsFromUi()
+        if (settings.sourceMode == DataSourceMode.KOREADER) {
+            buildKOReaderWallpaper(save = false)
+            return
+        }
         if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
             previewWeReadWallpaper()
             collectMetadataDebugSample()
@@ -3074,7 +3202,8 @@ class MainActivity : ComponentActivity() {
             4005 -> PeriodMode.CUSTOM
             else -> PeriodMode.THIS_WEEK
         }
-        val readingFilterMode = when (readingFilterGroup.checkedRadioButtonId) {
+        val readingFilterId = if (sourceGroup.checkedRadioButtonId == 1006) koreaderReadingFilterGroup.checkedRadioButtonId - 600 else readingFilterGroup.checkedRadioButtonId
+        val readingFilterMode = when (readingFilterId) {
             6002 -> ReadingFilterMode.READING_ONLY
             6003 -> ReadingFilterMode.FINISHED_ONLY
             else -> ReadingFilterMode.ALL
@@ -3084,6 +3213,7 @@ class MainActivity : ComponentActivity() {
             1003 -> DataSourceMode.METADATA_ACCESS
             1004 -> DataSourceMode.WEREAD
             1005 -> DataSourceMode.MIXED
+            1006 -> DataSourceMode.KOREADER
             else -> DataSourceMode.DURATION
         }
         val wallpaperMode = when (wallpaperModeGroup.checkedRadioButtonId) {
@@ -3197,7 +3327,7 @@ class MainActivity : ComponentActivity() {
             .putString("week_start", settings.weekStartYmd)
             .putString("week_end", settings.weekEndYmd)
             .putString("period_mode", settings.periodMode.name)
-            .putString("reading_filter_mode", settings.readingFilterMode.name)
+            .putString(if (settings.sourceMode == DataSourceMode.KOREADER) "koreader_reading_filter_mode" else "reading_filter_mode", settings.readingFilterMode.name)
             .putString("source_mode", settings.sourceMode.name)
             .putString("wallpaper_mode", settings.wallpaperMode)
             .putString("stats_template", settings.statsTemplate)
@@ -3235,6 +3365,10 @@ class MainActivity : ComponentActivity() {
             .putString("title_font", settings.titleFont)
             .putString("body_font", settings.bodyFont)
             .apply()
+        if (::koreaderPathInput.isInitialized) {
+            getSharedPreferences(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.PREFS, Context.MODE_PRIVATE)
+                .edit().putString("path", koreaderPathInput.text.toString().trim()).apply()
+        }
         saveBookNotesFromUi()
     }
 

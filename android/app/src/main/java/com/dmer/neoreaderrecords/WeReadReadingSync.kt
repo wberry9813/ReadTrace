@@ -8,7 +8,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 object WeReadReadingSync {
-    fun syncCurrentMonth(context: Context, reason: String): Boolean {
+    internal fun syncCurrentMonth(context: Context, reason: String, statusContext: WeReadStatusContext? = null): Boolean {
         if (!AutoRefreshConfig.isReadingDataStoreEnabled(context)) {
             AutoRefreshLog.i(context, "WeRead snapshot sync skip data store disabled reason=$reason")
             return false
@@ -34,20 +34,27 @@ object WeReadReadingSync {
             context,
             monthStart,
             stats,
-            captureSnapshot = true
+            captureSnapshot = true,
+            statusContext = statusContext
         )
         AutoRefreshLog.i(context, "WeRead snapshot sync success reason=$reason")
         return true
     }
 
     @Synchronized
-    fun captureCurrentMonth(
+    internal fun captureCurrentMonth(
         context: Context,
         monthStartMs: Long,
-        stats: WeReadClient.WallpaperStatsResult
+        stats: WeReadClient.WallpaperStatsResult,
+        statusContext: WeReadStatusContext? = null
     ): Boolean {
         if (!AutoRefreshConfig.isReadingDataStoreEnabled(context)) return false
         if (!stats.ok || !isCurrentMonth(monthStartMs)) return false
+        if (statusContext == null) {
+            return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+                captureCurrentMonth(context, monthStartMs, stats, it)
+            }
+        }
         val prefs = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastCapture = prefs.getLong(KEY_LAST_CAPTURE_MS, 0L)
@@ -56,7 +63,7 @@ object WeReadReadingSync {
             return true
         }
         val apiKey = WeReadClient.loadApiKey(context)
-        val shelf = WeReadClient.fetchShelfSnapshot(context, apiKey)
+        val shelf = statusContext.shelfSnapshot
         if (!shelf.ok) {
             AutoRefreshLog.i(context, "WeRead snapshot skip shelf failed detail=${shelf.detail.take(120)}")
             return false
@@ -110,8 +117,7 @@ object WeReadReadingSync {
                 val progress = if (book.bookKey.startsWith("album:")) {
                     null
                 } else {
-                    WeReadClient.fetchBookProgress(context, apiKey, book.bookKey)
-                        .takeIf { it.ok }
+                    statusContext.progress(book.bookKey)?.takeIf { it.ok }
                 }
                 enriched[book.bookKey] = EnrichedBook(
                     coverPath = coverPath ?: enriched[book.bookKey]?.coverPath,
@@ -149,10 +155,9 @@ object WeReadReadingSync {
                 monthlyDurationMs = rankingDurationByKey[book.bookKey],
                 recordReadingMs = extra?.progress?.recordReadingSeconds?.times(1000L),
                 progress = progressPercent?.let { "$it%" },
-                status = when {
-                    progressPercent == 100 -> 2
-                    else -> book.status
-                }
+                status = statusContext.resolve(
+                    book.bookKey, progressPercent, book.readUpdateTimeMs > 0L
+                ).status
             )
         }
         val applied = ReadingDataStore.applyWeReadSnapshot(

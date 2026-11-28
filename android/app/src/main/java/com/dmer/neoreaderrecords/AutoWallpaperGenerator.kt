@@ -48,7 +48,8 @@ object AutoWallpaperGenerator {
         val durationText: String? = null,
         val latestExcerptText: String? = null,
         val menuPriceText: String? = null,
-        val localKeys: List<String> = emptyList()
+        val localKeys: List<String> = emptyList(),
+        val statusText: String? = null
     )
     private data class MetadataBook(
         val path: String,
@@ -62,7 +63,9 @@ object AutoWallpaperGenerator {
         val status: Int,
         val durationMs: Long,
         val lastSeenAt: Long,
-        val bitmap: Bitmap?
+        val bitmap: Bitmap?,
+        val statusText: String? = null,
+        val progressText: String? = null
     )
     private data class CalendarDayCell(
         val dayStartMs: Long,
@@ -85,7 +88,9 @@ object AutoWallpaperGenerator {
         val footerLabel: String = "Neo 本地月历 · 近似匹配",
         val showDurationOnlyLabel: Boolean = true,
         val showFooterLabel: Boolean = true,
-        val showDaySourceLabel: Boolean = false
+        val showDaySourceLabel: Boolean = false,
+        val totalBookCount: Int? = null,
+        val statusSummary: String? = null
     )
     private data class CalendarMonthFrame(
         val monthStart: Long,
@@ -157,7 +162,92 @@ object AutoWallpaperGenerator {
         val bodyFont: String
     )
 
-    data class PreviewResult(val bitmap: Bitmap, val summary: String)
+    data class PreviewResult(val bitmap: Bitmap, val summary: String, val dataSignature: String? = null)
+
+    /** 独立 KOReader 手动入口，仅复用绘制，不经过 Neo/微信数据管道。读取错误保留给 UI 展示。 */
+    internal fun buildKOReaderPreviewFromPrefs(context: Context): PreviewResult {
+        return requireNotNull(buildKOReaderPreview(context) { true })
+    }
+
+    internal fun koReaderSettingsKey(context: Context): String = readSettings(context).toString()
+
+    internal fun buildKOReaderAutoPreviewFromPrefs(context: Context, shouldRender: (String) -> Boolean): PreviewResult? =
+        buildKOReaderPreview(context, shouldRender)
+
+    private fun buildKOReaderPreview(context: Context, shouldRender: (String) -> Boolean): PreviewResult? {
+        val source = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource
+        val saved = readSettings(context)
+        require(saved.sourceMode == source.MODE) { "请先选择 KOReader 数据来源" }
+        require(saved.wallpaperMode == "STATS" || saved.wallpaperMode == "CALENDAR") { "KOReader 暂仅支持统计壁纸和月历" }
+        val s = saved.copy(includeUnread = true,
+            footerNoteSource = "CUSTOM", noteText = if (saved.footerNoteSource == "CUSTOM") saved.noteText else "")
+        val range = requireNotNull(resolvePeriodRange(s)) { "统计日期无效" }
+        val frame = calendarFrameForSettings(s, range)
+        val calendar = s.wallpaperMode == "CALENDAR"
+        val start = if (calendar) frame.monthStart else range.first
+        val end = if (calendar) frame.monthEnd else range.second
+        val report = source.read(context, start, end)
+        val details = if (report.books.isEmpty()) com.dmer.neoreaderrecords.koreader.KOReaderMetadataReport.EMPTY else source.metadata(context, report)
+        val signature = com.dmer.neoreaderrecords.koreader.KOReaderAutoSignature.create(report, details, saved.toString())
+        if (!shouldRender(signature)) return null
+        val selectedBooks = report.books.filter { details.matches(it.id, s.readingFilterMode) }
+        val bitmap: Bitmap
+        val displayed: Int
+        if (calendar) {
+            val metadata = selectedBooks.associateBy { it.id }
+            val covers = mutableMapOf<Long?, Bitmap?>()
+            val byDate = report.dailyBooks.groupBy { it.date }
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val cursor = Calendar.getInstance().apply { timeInMillis = frame.gridStart }
+            val cells = (0 until frame.weekRows * 7).map {
+                val day = cursor.timeInMillis
+                val records = byDate[dateFmt.format(Date(day))].orEmpty()
+                val visibleRecords = records.filter { it.bookId in metadata }
+                val sorted = when (s.calendarStackOrder) {
+                    "SHORTEST_TOP" -> visibleRecords.sortedBy { it.seconds }
+                    "LATEST_TOP" -> visibleRecords.sortedByDescending { it.lastReadSeconds }
+                    else -> visibleRecords.sortedByDescending { it.seconds }
+                }
+                val books = sorted.take(4).map { row ->
+                    val book = metadata.getValue(row.bookId)
+                    val detail = details.matched[row.bookId]
+                    val state = details.state(row.bookId)
+                    if (!covers.containsKey(row.bookId)) covers[row.bookId] = detail?.cover()
+                    CalendarCoverItem(book.title, book.authors, source.bookKey(report, row.bookId), state.code,
+                        Math.multiplyExact(row.seconds, 1000L), Math.multiplyExact(row.lastReadSeconds, 1000L), covers[row.bookId],
+                        state.label, detail?.progressText ?: "未知")
+                }.let { if (s.calendarTemplate == "ROUNDED_CARD") it else orderCalendarStack(it, s.calendarStackOrder) }
+                CalendarDayCell(day, cursor.get(Calendar.DAY_OF_MONTH), day in start..end,
+                    Math.multiplyExact(records.sumOf { it.seconds }, 1000L),
+                    records.sumOf { it.records }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), 0, books, "KOREADER")
+                    .also { cursor.add(Calendar.DAY_OF_MONTH, 1) }
+            }
+            val data = CalendarBuildData(frame.monthStart, frame.monthEnd, frame.weekRows, cells,
+                report.rangeRows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), report.dailyBooks.size, 0,
+                footerLabel = "KOReader · 缺图时书名占位", showDurationOnlyLabel = false, totalBookCount = selectedBooks.size,
+                statusSummary = "读完${selectedBooks.count { details.state(it.id).code == 2 }}本 · 未知${selectedBooks.count { details.state(it.id).code == -1 }}本")
+            bitmap = try { drawCalendarWallpaper(context, data, s, "K") } finally { covers.values.filterNotNull().distinct().forEach { it.recycle() } }
+            displayed = selectedBooks.size
+        } else {
+            val books = selectedBooks.take(s.topN).map { book ->
+                val detail = details.matched[book.id]
+                val state = details.state(book.id)
+                BookItem(null, book.title, book.authors, detail?.progress?.toString(), state.code, progressText = detail?.progressText ?: "未知",
+                    durationText = if (book.seconds < 60L) "${book.seconds}秒" else formatDuration(Math.multiplyExact(book.seconds, 1000L), s.timeUnit),
+                    menuPriceText = menuPriceText(Math.multiplyExact(book.seconds, 1000L)), statusText = state.label)
+            }
+            val events = report.hourlyEvents.map { Math.multiplyExact(it.first, 1000L) to Math.multiplyExact(it.second, 1000L) }
+            val chart = bucketize(events, start, end, chooseBucketMode(s, start, end))
+            bitmap = draw(context, start, end, chart, books, s, "K")
+            displayed = books.size
+        }
+        val summary = "KOReader ${if (calendar) "月历" else "统计"} ${fmt(start)}~${fmt(end)}，" +
+            "共${report.books.size}本，显示${displayed}本，${report.rangeSeconds}秒，${report.rangeRows}条；" +
+            "身份匹配${details.matched.size}本，筛选后${selectedBooks.size}本；当前状态来自旁路文件，缺图时书名占位；不套用Neo时长阈值。" +
+            if (report.rangeRows == 0L) " 所选范围没有阅读记录。" else ""
+        AutoRefreshLog.i(context, "KOReader wallpaper mode=${s.wallpaperMode} range=${fmt(start)}~${fmt(end)} books=${report.books.size} displayed=$displayed seconds=${report.rangeSeconds} rows=${report.rangeRows} metadata=${details.matched.size} indexed=${details.indexed.size} complete=${selectedBooks.count { details.state(it.id).code == 2 }} unknown=${selectedBooks.count { details.state(it.id).code == -1 }} warnings=${details.warnings.size}")
+        return PreviewResult(bitmap, summary, signature)
+    }
     private data class FileCoverProbe(val bitmap: Bitmap?, val reason: String)
     private data class CoverProbeTrace(
         var rowsScanned: Int = 0,
@@ -407,11 +497,13 @@ object AutoWallpaperGenerator {
     }
 
     fun buildWeReadCalendarPreviewFromPrefs(context: Context, sourceMark: String = "W"): PreviewResult? {
-        return runCatching {
-            val syncOk = WeReadReadingSync.syncCurrentMonth(context, "calendar_preview")
-            val s = readSettings(context)
-            buildWeReadCalendarPreviewForSettings(context, s, sourceMark, syncOk)
-        }.getOrNull()
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use { statusContext ->
+            runCatching {
+                val syncOk = WeReadReadingSync.syncCurrentMonth(context, "calendar_preview", statusContext)
+                val s = readSettings(context)
+                buildWeReadCalendarPreviewForSettings(context, s, sourceMark, syncOk, statusContext)
+            }.getOrNull()
+        }
     }
 
     fun buildMixedPreviewFromPrefs(context: Context, sourceMark: String = "A"): PreviewResult? {
@@ -441,10 +533,19 @@ object AutoWallpaperGenerator {
         context: Context,
         s: AutoSettings,
         sourceMark: String
+    ): PreviewResult? = WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+        buildMixedCalendarPreviewForSettings(context, s, sourceMark, it)
+    }
+
+    private fun buildMixedCalendarPreviewForSettings(
+        context: Context,
+        s: AutoSettings,
+        sourceMark: String,
+        statusContext: WeReadStatusContext
     ): PreviewResult? {
         val range = resolvePeriodRange(s)
         val frame = calendarFrameForSettings(s, range)
-        val syncOk = WeReadReadingSync.syncCurrentMonth(context, "mixed_calendar_preview")
+        val syncOk = WeReadReadingSync.syncCurrentMonth(context, "mixed_calendar_preview", statusContext)
         val localData = buildLocalCalendarData(context, s)
         val weReadData = buildStoredWeReadCalendarData(
             context = context,
@@ -452,7 +553,8 @@ object AutoWallpaperGenerator {
             monthStart = frame.monthStart,
             monthEnd = frame.monthEnd,
             weekRows = frame.weekRows,
-            gridStart = frame.gridStart
+            gridStart = frame.gridStart,
+            statusContext = statusContext
         )
         val data = mergeCalendarData(localData, weReadData, s) ?: return null
         val bmp = drawCalendarWallpaper(context, data, s, sourceMark)
@@ -643,6 +745,8 @@ object AutoWallpaperGenerator {
 
     private fun buildPreviewInternal(context: Context, sourceMark: String, fromAutoWorker: Boolean): PreviewResult? {
         val s = readSettings(context)
+        // KOReader 使用独立入口，禁止误入 Neo 默认分支。
+        if (s.sourceMode == "KOREADER") return null
         if (s.wallpaperMode == "CALENDAR") {
             return buildLocalCalendarPreviewForSettings(context, s, "M")
         }
@@ -706,7 +810,8 @@ object AutoWallpaperGenerator {
         context: Context,
         s: AutoSettings,
         sourceMark: String,
-        syncOk: Boolean
+        syncOk: Boolean,
+        statusContext: WeReadStatusContext
     ): PreviewResult? {
         val range = resolvePeriodRange(s)
         val frame = calendarFrameForSettings(s, range)
@@ -716,7 +821,8 @@ object AutoWallpaperGenerator {
             frame.monthStart,
             frame.monthEnd,
             frame.weekRows,
-            frame.gridStart
+            frame.gridStart,
+            statusContext
         ) ?: return null
         val bmp = drawCalendarWallpaper(context, data, s, sourceMark)
         val activeDays = data.cells.count { it.inMonth && it.totalMs > 0L }
@@ -738,17 +844,22 @@ object AutoWallpaperGenerator {
         monthStart: Long,
         monthEnd: Long,
         weekRows: Int,
-        gridStart: Long
+        gridStart: Long,
+        statusContext: WeReadStatusContext
     ): CalendarBuildData? {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val startDate = dateFmt.format(Date(monthStart))
         val endDate = dateFmt.format(Date(monthEnd))
         val totals = ReadingDataStore.queryDailyTotals(context, "WEREAD", startDate, endDate)
         val records = ReadingDataStore.queryDailyBooks(context, "WEREAD", startDate, endDate)
+            .map { record ->
+                // 展示当前状态，不改写历史阅读日期/时长，也不伪造新的阅读事件。
+                record.copy(status = statusContext.resolve(
+                    record.bookKey, hasReadingEvidence = record.lastSeenAt > 0L || record.durationMs > 0L
+                ).status)
+            }
             .filter { record ->
-                (s.includeUnread || record.status != 0) &&
-                    (s.readingFilterMode != "READING_ONLY" || record.status == 1) &&
-                    (s.readingFilterMode != "FINISHED_ONLY" || record.status == 2)
+                WeReadBookStatusPolicy.matches(record.status, s.includeUnread, s.readingFilterMode)
             }
         if (totals.isEmpty() && records.isEmpty()) {
             AutoRefreshLog.i(context, "WeRead calendar database empty range=$startDate~$endDate")
@@ -1201,6 +1312,12 @@ object AutoWallpaperGenerator {
     }
 
     private fun buildWeReadStatsForSettings(context: Context, s: AutoSettings): WeReadBuildData? {
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+            buildWeReadStatsForSettings(context, s, it)
+        }
+    }
+
+    private fun buildWeReadStatsForSettings(context: Context, s: AutoSettings, statusContext: WeReadStatusContext): WeReadBuildData? {
         val range = resolvePeriodRange(s) ?: return null
         val monthStarts = monthStartsBetween(range.first, range.second)
         if (monthStarts.isEmpty()) return null
@@ -1218,7 +1335,7 @@ object AutoWallpaperGenerator {
                 AutoRefreshLog.i(context, "WeRead range fetch failed period=${s.periodMode} month=${fmt(monthStart)} detail=${stats.detail}")
                 return null
             }
-            persistWeReadMonthlyStats(context, monthStart, stats)
+            persistWeReadMonthlyStats(context, monthStart, stats, statusContext = statusContext)
             stats.buckets.forEach { (bucketSec, seconds) ->
                 val bucketStart = startOfDayMs(bucketSec * 1000L)
                 if (bucketStart in range.first..range.second) {
@@ -1250,7 +1367,7 @@ object AutoWallpaperGenerator {
             key,
             bookMap.values
                 .sortedByDescending { it.readSeconds }
-                .map { toWeReadBookItem(context, key, it) to it.readSeconds * 1000L }
+                .map { toWeReadBookItem(it, statusContext) to it.readSeconds * 1000L }
                 .filter { matchesReadingFilter(it.first, s) }
                 .take(s.topN),
             s,
@@ -1266,6 +1383,12 @@ object AutoWallpaperGenerator {
     }
 
     private fun buildMixedStatsForSettings(context: Context, s: AutoSettings): WeReadBuildData? {
+        return WeReadStatusContext(context, WeReadClient.loadApiKey(context)).use {
+            buildMixedStatsForSettings(context, s, it)
+        }
+    }
+
+    private fun buildMixedStatsForSettings(context: Context, s: AutoSettings, statusContext: WeReadStatusContext): WeReadBuildData? {
         val range = resolvePeriodRange(s) ?: return null
         val localEvents = collectDurationEvents(context.contentResolver, range.first, range.second, s.minDurationMinutes)
         val weReadEvents = mutableListOf<Pair<Long, Long>>()
@@ -1280,7 +1403,7 @@ object AutoWallpaperGenerator {
                 weReadFailures.add("${fmt(monthStart)} ${stats.detail.take(80)}")
                 return@forEach
             }
-            persistWeReadMonthlyStats(context, monthStart, stats)
+            persistWeReadMonthlyStats(context, monthStart, stats, statusContext = statusContext)
             stats.buckets.forEach { (bucketSec, seconds) ->
                 val bucketStart = startOfDayMs(bucketSec * 1000L)
                 if (bucketStart in range.first..range.second) {
@@ -1304,7 +1427,7 @@ object AutoWallpaperGenerator {
             .map { it.first to it.second }
         val weReadBooks = weReadBookScores.values
             .map { (book, scoreMs) ->
-                toWeReadBookItem(context, key, book).copy(durationText = formatDuration(scoreMs, s.timeUnit), menuPriceText = menuPriceText(scoreMs)) to scoreMs
+                toWeReadBookItem(book, statusContext).copy(durationText = formatDuration(scoreMs, s.timeUnit), menuPriceText = menuPriceText(scoreMs)) to scoreMs
             }
             .filter { matchesReadingFilter(it.first, s) }
         val mergedBooks = enrichExcerptMenuBooks(context, key, mergeScoredBooksWithScores(localBooks + weReadBooks, s.topN, s.timeUnit), s, fetchWeReadExcerpt = true)
@@ -1326,7 +1449,8 @@ object AutoWallpaperGenerator {
         context: Context,
         monthStartMs: Long,
         stats: WeReadClient.WallpaperStatsResult,
-        captureSnapshot: Boolean = true
+        captureSnapshot: Boolean = true,
+        statusContext: WeReadStatusContext? = null
     ) {
         if (!stats.ok) return
         if (!AutoRefreshConfig.isReadingDataStoreEnabled(context)) {
@@ -1406,7 +1530,7 @@ object AutoWallpaperGenerator {
             "WeRead data store persisted period=$periodStart~$periodEnd daily=${totals.size}/$totalsWritten candidates=${periodBooks.size}/$booksWritten totalDaily=${ReadingDataStore.countDailyTotals(context, "WEREAD")} totalCandidates=${ReadingDataStore.countPeriodBooks(context, "WEREAD")}"
         )
         if (captureSnapshot) {
-            WeReadReadingSync.captureCurrentMonth(context, monthStartMs, stats)
+            WeReadReadingSync.captureCurrentMonth(context, monthStartMs, stats, statusContext)
         }
     }
 
@@ -1518,39 +1642,26 @@ object AutoWallpaperGenerator {
         }.sortedByDescending { it.second }
     }
 
-    private fun toWeReadBookItem(context: Context, apiKey: String, book: WeReadClient.WallpaperBook): BookItem {
-        val progress = if (book.bookId.isNotBlank()) {
-            WeReadClient.fetchBookProgress(context, apiKey, book.bookId)
-        } else {
-            null
-        }
-        val progressValue = progress?.progressPercent
-        val progressText = progressValue?.let { "${it.coerceIn(0, 100)}%" }
-        val status = when {
-            progressValue != null && progressValue >= 100 -> 2
-            progressValue != null && progressValue > 0 -> 1
-            book.readSeconds > 0L -> 1
-            else -> 0
-        }
+    private fun toWeReadBookItem(book: WeReadClient.WallpaperBook, statusContext: WeReadStatusContext): BookItem {
+        val progress = statusContext.progress(book.bookId)
+        val resolved = statusContext.resolve(
+            book.bookId, progress?.takeIf { it.ok }?.progressPercent, book.readSeconds > 0L
+        )
+        val progressText = resolved.progressPercent?.let { "$it%" } ?: "未知"
         val durationSeconds = progress?.recordReadingSeconds?.takeIf { it > 0L } ?: book.readSeconds
         return BookItem(
             bookId = book.bookId,
             title = book.title,
             author = book.author,
             progress = null,
-            status = status,
+            status = resolved.status,
             progressText = progressText,
             durationText = WeReadClient.formatSeconds(durationSeconds)
         )
     }
 
     private fun matchesReadingFilter(book: BookItem, s: AutoSettings): Boolean {
-        if (!s.includeUnread && book.status == 0) return false
-        return when (s.readingFilterMode) {
-            "READING_ONLY" -> book.status == 1
-            "FINISHED_ONLY" -> book.status == 2
-            else -> true
-        }
+        return WeReadBookStatusPolicy.matches(book.status, s.includeUnread, s.readingFilterMode)
     }
 
     private fun mergeScoredBooks(items: List<Pair<BookItem, Long>>, limit: Int, unit: String): List<BookItem> {
@@ -2211,13 +2322,14 @@ object AutoWallpaperGenerator {
         val uniqueBooks = data.cells
             .filter { it.inMonth }
             .flatMap { it.books }
-            .distinctBy { calendarBookIdentity(it.title) }
+            .distinctBy { if (s.sourceMode == "KOREADER") it.path else calendarBookIdentity(it.title) }
         val activeDays = data.cells.count { it.inMonth && it.totalMs > 0L }
         val averagePerActiveDay = if (activeDays > 0) totalDuration / activeDays else 0L
         canvas.drawText("总时长 ${compactDuration(totalDuration)}", w - marginX, top + title.textSize * 0.46f, summaryPaint)
         summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
-        canvas.drawText("日均 ${compactDuration(averagePerActiveDay)} · 读过${uniqueBooks.size}本", w - marginX, top + title.textSize * 0.82f, summaryPaint)
-        canvas.drawText("读完${uniqueBooks.count { it.status == 2 }}本 · ${data.matchedRows}次记录", w - marginX, top + title.textSize * 1.18f, summaryPaint)
+        canvas.drawText("日均 ${compactDuration(averagePerActiveDay)} · 读过${data.totalBookCount ?: uniqueBooks.size}本", w - marginX, top + title.textSize * 0.82f, summaryPaint)
+        val statusSummary = data.statusSummary ?: "读完${uniqueBooks.count { it.status == 2 }}本 · ${data.matchedRows}次记录"
+        canvas.drawText(statusSummary, w - marginX, top + title.textSize * 1.18f, summaryPaint)
 
         val gridTop = top + title.textSize + h * 0.035f
         val gridLeft = marginX
@@ -2384,17 +2496,19 @@ object AutoWallpaperGenerator {
         val totalDuration = inMonthCells.sumOf { it.totalMs }
         val activeDays = inMonthCells.count { it.totalMs > 0L }
         val coveredDays = inMonthCells.count { it.books.isNotEmpty() }
-        val uniqueBooks = inMonthCells.flatMap { it.books }.distinctBy { calendarBookIdentity(it.title) }
+        val uniqueBooks = inMonthCells.flatMap { it.books }.distinctBy { if (s.sourceMode == "KOREADER") it.path else calendarBookIdentity(it.title) }
+        val bookCount = data.totalBookCount ?: uniqueBooks.size
         val avg = if (activeDays > 0) totalDuration / activeDays else 0L
         val summaryRight = w - marginX
         canvas.drawText("总时长 ${compactDuration(totalDuration)}", summaryRight, top + titlePaint.textSize * 0.50f, summaryPaint)
         if (!narrow) {
             summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
             canvas.drawText("日均 ${compactDuration(avg)} · ${activeDays}天记录", summaryRight, top + titlePaint.textSize * 0.84f, summaryPaint)
-            canvas.drawText("读过${uniqueBooks.size}本 · ${coveredDays}天封面", summaryRight, top + titlePaint.textSize * 1.18f, summaryPaint)
+            val bookSummary = if (s.sourceMode == "KOREADER") "读过${bookCount}本 · 缺图占位" else "读过${bookCount}本 · ${coveredDays}天封面"
+            canvas.drawText(bookSummary, summaryRight, top + titlePaint.textSize * 1.18f, summaryPaint)
         } else {
             summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
-            canvas.drawText("${activeDays}天 · ${uniqueBooks.size}本", summaryRight, top + titlePaint.textSize * 0.88f, summaryPaint)
+            canvas.drawText("${activeDays}天 · ${bookCount}本", summaryRight, top + titlePaint.textSize * 0.88f, summaryPaint)
         }
 
         val gridLeft = marginX
@@ -2480,20 +2594,25 @@ object AutoWallpaperGenerator {
                 }
 
                 val dayText = cell.dayOfMonth.toString()
+                val koPlaceholder = cell.sourceKind == "KOREADER" && book != null && book.bitmap == null
                 dayPaint.color = when {
+                    koPlaceholder -> Color.rgb(42, 24, 22)
                     book != null -> Color.WHITE
                     col == 6 -> Color.argb(alpha, 200, 56, 48)
                     else -> Color.argb(alpha, 42, 24, 22)
                 }
                 val oldSize = dayPaint.textSize
                 val oldAlign = dayPaint.textAlign
-                if (book != null) {
+                if (koPlaceholder) {
+                    dayPaint.textSize = oldSize * 0.70f
+                    dayPaint.clearShadowLayer()
+                } else if (book != null) {
                     dayPaint.textSize = oldSize * 1.16f
                     dayPaint.setShadowLayer(cardSide * 0.035f, 0f, cardSide * 0.012f, Color.argb(120, 0, 0, 0))
                 } else {
                     dayPaint.clearShadowLayer()
                 }
-                val dayBase = card.centerY() - (dayPaint.descent() + dayPaint.ascent()) / 2f
+                val dayBase = if (koPlaceholder) card.top + cardSide * 0.28f else card.centerY() - (dayPaint.descent() + dayPaint.ascent()) / 2f
                 canvas.drawText(dayText, card.centerX(), dayBase, dayPaint)
                 dayPaint.textSize = oldSize
                 dayPaint.textAlign = oldAlign
@@ -2529,7 +2648,7 @@ object AutoWallpaperGenerator {
             .filter { it.inMonth }
             .flatMap { it.books }
             .forEach { book ->
-                val key = calendarBookIdentity(book.title).ifBlank { book.path }
+                val key = if (s.sourceMode == "KOREADER") book.path else calendarBookIdentity(book.title).ifBlank { book.path }
                 grouped.getOrPut(key) { mutableListOf() } += book
             }
         if (grouped.isEmpty()) return null
@@ -2549,7 +2668,7 @@ object AutoWallpaperGenerator {
                 }
             }
             ?: return null
-        val excerpt = runCatching {
+        val excerpt = if (s.sourceMode == "KOREADER") null else runCatching {
             val keys = listOf(selected.first.path, selected.first.title).filter { it.isNotBlank() }
             val book = BookItem(
                 bookId = selected.first.path.takeIf { it.isNotBlank() && !it.startsWith("/") },
@@ -2643,13 +2762,11 @@ object AutoWallpaperGenerator {
         var y = area.top + pad + titlePaint.textSize
         drawFittedText(canvas, featured.item.title, textLeft, y, titlePaint, textW, Paint.Align.LEFT, 0.68f)
         y += titlePaint.textSize * 0.92f
-        val status = when (featured.item.status) {
-            2 -> "读完"
-            0 -> "未读"
-            else -> "在读"
-        }
+        val status = featured.item.statusText ?: WeReadBookStatusPolicy.label(featured.item.status, compact = true)
         val author = featured.item.author?.takeIf { it.isNotBlank() } ?: "未知作者"
-        val meta = "$author · ${compactDuration(featured.durationMs)} · $status"
+        val duration = if (featured.item.path.startsWith("koreader:") && featured.durationMs in 1L..59_999L) "${featured.durationMs / 1000L}s" else compactDuration(featured.durationMs)
+        val progress = featured.item.progressText?.let { " · 进度$it" }.orEmpty()
+        val meta = "$author · $duration · $status$progress"
         drawFittedText(canvas, meta, textLeft, y, metaPaint, textW, Paint.Align.LEFT, 0.76f)
         y += metaPaint.textSize * 1.48f
 
@@ -2831,7 +2948,7 @@ object AutoWallpaperGenerator {
             periodMode = p.getString("period_mode", "THIS_WEEK") ?: "THIS_WEEK",
             weekStart = p.getString("week_start", currentWeekStartYmd()) ?: currentWeekStartYmd(),
             weekEnd = p.getString("week_end", currentWeekEndYmd()) ?: currentWeekEndYmd(),
-            readingFilterMode = p.getString("reading_filter_mode", "ALL") ?: "ALL",
+            readingFilterMode = p.getString(if (p.getString("source_mode", "") == "KOREADER") "koreader_reading_filter_mode" else "reading_filter_mode", "ALL") ?: "ALL",
             sourceMode = p.getString("source_mode", "DURATION") ?: "DURATION",
             wallpaperMode = p.getString("wallpaper_mode", "STATS") ?: "STATS",
             statsTemplate = p.getString("stats_template", "RECEIPT") ?: "RECEIPT",
@@ -2981,7 +3098,7 @@ object AutoWallpaperGenerator {
         }
         y += s(28f)
         c.drawLine(s(40f), y, w - s(40f), y, line)
-        cacheBookOrder(context, books)
+        if (s0.sourceMode != "KOREADER") cacheBookOrder(context, books)
 
         books.forEachIndexed { idx, b ->
             y += s(80f)
@@ -3005,7 +3122,7 @@ object AutoWallpaperGenerator {
                 }
                 if (s0.showProgressStatus) {
                     y += s(50f)
-                    val st = when (b.status) { 2 -> "已读完"; 1 -> "阅读中"; else -> "未读" }
+                    val st = b.statusText ?: WeReadBookStatusPolicy.label(b.status)
                     val value = b.progressText ?: formatProgress(b.progress, s0.progressMode)
                     val duration = if (s0.showBookDuration && !b.durationText.isNullOrBlank()) "  时长:${b.durationText}" else ""
                     drawFittedText(c, "进度:$value  状态:$st$duration", titleX, y, mono, (rightEdge - titleX).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.78f)
@@ -3454,6 +3571,7 @@ object AutoWallpaperGenerator {
         val label = when {
             upper.startsWith("A") -> "A"
             upper.startsWith("W") -> "W"
+            upper.startsWith("K") -> "K"
             else -> "M"
         }
         val radius = (11f * gs).coerceAtLeast(9f)

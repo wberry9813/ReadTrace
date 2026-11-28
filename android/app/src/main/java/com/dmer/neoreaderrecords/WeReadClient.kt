@@ -90,7 +90,8 @@ object WeReadClient {
         val author: String,
         val coverUrl: String,
         val readUpdateTimeMs: Long,
-        val status: Int
+        val status: Int,
+        val finishReading: Boolean? = null
     )
 
     data class ShelfSnapshotResult(
@@ -374,7 +375,11 @@ object WeReadClient {
                             author = book.optString("author", "未知作者").ifBlank { "未知作者" },
                             coverUrl = book.optString("cover", "").trim(),
                             readUpdateTimeMs = normalizeEpochMs(book.optLong("readUpdateTime", 0L)),
-                            status = if (book.optInt("finishReading", 0) == 1) 2 else 1
+                            status = WeReadBookStatusPolicy.resolve(
+                                WeReadBookStatusPolicy.finishReading(book), null,
+                                hasReadingEvidence = book.optLong("readUpdateTime", 0L) > 0L
+                            ).status,
+                            finishReading = WeReadBookStatusPolicy.finishReading(book)
                         )
                     )
                 }
@@ -393,7 +398,8 @@ object WeReadClient {
                             author = info.optString("authorName", "未知作者").ifBlank { "未知作者" },
                             coverUrl = info.optString("cover", "").trim(),
                             readUpdateTimeMs = normalizeEpochMs(extra?.optLong("lectureReadUpdateTime", 0L) ?: 0L),
-                            status = if (info.optInt("finish", 0) == 1) 2 else 1
+                            // finish是专辑内容是否完结，不是用户是否听完。
+                            status = WeReadBookStatusPolicy.UNKNOWN
                         )
                     )
                 }

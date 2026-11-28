@@ -6,7 +6,8 @@ import android.content.Intent
 
 class AutoRefreshAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        AutoRefreshLog.i(context, "AutoRefreshAlarmReceiver.onReceive action=${intent?.action}")
-        AutoRefreshWorker.enqueue(context, "daily_alarm")
+        DailyRefreshScheduler.receive(context, intent) {
+            AutoRefreshWorker.enqueue(context, "daily_alarm")
+        }
     }
 }
