@@ -82,6 +82,16 @@ Leaf5 首次检查正确显示后台未受限、电池优化已豁免。随后�
 
 原始日志、界面 XML、图片和系统状态留在本机 `/private/tmp/readtrace-koreader-auto-RyHjoh/`，含个人数据，不入 Git。重点文件为 `daily-alarm-before-wake.txt`、`daily-appops-fixed.txt`、`daily-after-wake.png`、`background-restricted.xml`、`background-restored.xml`、`exact-before-trigger-system.txt`、`exact-after-trigger-system.txt` 与 `exact-stats-auto.png`。
 
+## 熄屏回归与最终设备状态
+
+恢复每日22:30并切回 SCREEN_OFF、1分钟间隔后，KOReader 次日闹钟取消。14:32:08.467原熄屏任务接受 KOReader，14:32:10.016因输入和输出未变跳过重复保存。新增每日入口没有替代或破坏该熄屏路径。
+
+恢复圆角月历并切换 Neo，14:33:38.989熄屏，14:33:39.449原 DURATION 分支成功保存月历。切回微信读书，14:34:01.823熄屏仍跳过远程请求；14:34:06.048解锁预热被接受，后续亮屏事件按原5秒防抖跳过，原3500毫秒等待后接口返回200，14:34:11.681首次尝试成功保存微信月历。混合来源仅做单元分发回归，没有记作本轮真机结果。
+
+最终恢复微信读书、最近30天、圆角卡片、Top5、原字体与绘图参数、启用阅读落库、原状态筛选、SCREEN_OFF及1分钟间隔。前后诊断的 `settings=` 行完全一致。KOReader 路径仍为原统计库，原库、索引和 history 三个 SHA-256 与测试前一致；没有新增测试阅读、书籍标记或临时源库。本轮修复的后台权限保留为允许状态，不恢复到原来的禁止状态。
+
+最终闹钟表确认没有本应用每日任务残留，设备保留新测试包和成功自动生成的微信月历。补充证据为 `daily-final-auto-refresh.log`、`daily-final-debug.txt`、`daily-final-alarm.txt`、`daily-final-source.sha256` 与 `daily-final-weread-auto.png`。
+
 ## 用户验证重点
 
 1. 在自动刷新处检查后台权限，若受限先解除限制，返回重新检查。
