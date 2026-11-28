@@ -1132,7 +1132,7 @@ class MainActivity : ComponentActivity() {
         val sourceOptions = listOf(
             1001 to "Neo 阅读器\n读取文石本地阅读记录",
             1004 to "微信读书\n联网读取微信统计与封面",
-            1005 to "混合来源\n合并本地和微信数据",
+            1005 to "混合来源\n合并Neo、微信和KOReader数据",
             1006 to "KOReader\n本地统计（支持自动刷新）"
         )
         val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.MIXED.name, DataSourceMode.KOREADER.name)
@@ -1360,7 +1360,7 @@ class MainActivity : ComponentActivity() {
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bindToggle("启用阅读数据落库", readingDataStoreCheck)
-        addHint("说明：默认关闭以降低低性能墨水屏设备的历史扫描、封面缓存和数据库写入开销。开启后会在启动、解锁或定时任务中维护 Neo 与微信读书日级记录，供微信/混合月历持续积累历史；关闭不会删除已有数据，Neo 月历仍可实时读取，微信和混合月历只能手动查看已有缓存，自动任务会保留现有壁纸。")
+        addHint("说明：默认关闭以降低低性能墨水屏设备的历史扫描、封面缓存和数据库写入开销。开启后会在启动、解锁或定时任务中维护 Neo 与微信读书日级记录，供微信/混合月历持续积累历史；关闭不会删除已有数据，Neo和KOReader仍直接读取本地数据；微信月历的日级书单只能手动使用已有缓存，自动微信/混合月历任务会保留现有壁纸。")
         val booxDevicePresetRow = bindRadioChoiceRow("阅读器尺寸预设", booxDevicePresetGroup, booxDevicePresetOptions)
         appendUiDebug("buildSettingsPage added booxDevicePresetRow rootChildCount=${root.childCount} rowChildren=${booxDevicePresetRow.childCount}")
         addHint("说明：首次会根据本机型号自动匹配；匹配不到时默认 Leaf5。这个选项会影响预览和生成壁纸的图片分辨率。")
@@ -1372,8 +1372,8 @@ class MainActivity : ComponentActivity() {
         val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
         koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
         val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
-        val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。独立于混合来源及App落库，不读取摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
-        addHint("说明：Neo 阅读器读取文石本地数据库，适合离线使用；微信读书需要联网读取 API；混合来源会把本地和微信的统计时长相加，书单按阅读时长合并排序，封面按最近阅读来源选择，失败时回退另一来源。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
+        val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。可参与混合来源，独立模式不依赖App落库；不读取KOReader摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
+        addHint("说明：Neo 阅读器读取文石本地数据库；微信读书需要联网。混合来源合计Neo、微信与可读取的KOReader时长，书单统一排序；KOReader同名书按来源单独展示，月历K表示KOReader、M表示多来源，封面按最近阅读时间选择。KOReader统计库不存在时仍使用Neo和微信；已有库读取失败时保留旧图，请退出KOReader书籍后重试。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
@@ -1691,7 +1691,7 @@ class MainActivity : ComponentActivity() {
             customHeightRow.visibility = if (customSize) View.VISIBLE else View.GONE
 
             val koReader = sourceGroup.checkedRadioButtonId == 1006
-            koreaderPathRow.visibility = if (koReader) View.VISIBLE else View.GONE
+            koreaderPathRow.visibility = if (koReader || sourceGroup.checkedRadioButtonId == 1005) View.VISIBLE else View.GONE
             koreaderHint.visibility = if (koReader) View.VISIBLE else View.GONE
             includeUnreadRow.visibility = if (koReader) View.GONE else View.VISIBLE
             readingFilterSegment.visibility = if (koReader) View.GONE else View.VISIBLE
