@@ -1142,9 +1142,10 @@ class MainActivity : ComponentActivity() {
             1201 to "统计壁纸\n生成阅读账单图片",
             1202 to "当前阅读封面\n使用当前来源的最近封面",
             1203 to "自动封面优先\n有封面用封面，否则用账单",
-            1204 to "月历封面墙\n按天展示所选来源数据"
+            1204 to "月历封面墙\n按天展示所选来源数据",
+            1205 to "封面拼贴\n按所选周期一键拼贴封面"
         )
-        val wallpaperNames = listOf("STATS", "COVER", "AUTO_COVER", "CALENDAR")
+        val wallpaperNames = listOf("STATS", "COVER", "AUTO_COVER", "CALENDAR", "COLLAGE")
         wallpaperModeGroup = makeRadioGroup(wallpaperOptions, selectedId(prefs.getString("wallpaper_mode", "STATS") ?: "STATS", 1201, wallpaperOptions, wallpaperNames))
 
         val statsTemplateOptions = listOf(
@@ -1368,12 +1369,13 @@ class MainActivity : ComponentActivity() {
         val customHeightRow = bindEditRow("自定义高度(px)", customWallpaperHeightInput, numericOnly = true, maxDigits = 4)
         addHint("说明：只有选择“自定义分辨率”时生效。请填写最终壁纸图片的宽和高，例如 P6 Pro 竖屏常用 824 x 1648。")
         val periodSegment = bindSegmented("统计周期", periodGroup, periodOptions, isVertical = false)
-        addHint("说明：选择账单统计哪一段时间；自定义模式会显示起止日期选择。月历封面墙复用这个周期：选择“本月”时显示当前自然月；选择“最近30天”或其它周期时，会显示该周期结束日期所在月份的月历。")
+        val periodHint = addHint("说明：选择账单统计哪一段时间；自定义模式会显示起止日期选择。月历封面墙复用这个周期：选择“本月”时显示当前自然月；选择“最近30天”或其它周期时，会显示该周期结束日期所在月份的月历。")
+        val originalPeriodHint = periodHint.text
         val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
         koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
         val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
         val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。可参与混合来源，独立模式不依赖App落库；不读取KOReader摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
-        addHint("说明：Neo 阅读器读取文石本地数据库；微信读书需要联网。混合来源合计Neo、微信与可读取的KOReader时长，书单统一排序；KOReader同名书按来源单独展示，月历K表示KOReader、M表示多来源，封面按最近阅读时间选择。KOReader统计库不存在时仍使用Neo和微信；已有库读取失败时保留旧图，请退出KOReader书籍后重试。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
+        val sourceHint = addHint("说明：Neo 阅读器读取文石本地数据库；微信读书需要联网。混合来源合计Neo、微信与可读取的KOReader时长，书单统一排序；KOReader同名书按来源单独展示，月历K表示KOReader、M表示多来源，封面按最近阅读时间选择。KOReader统计库不存在时仍使用Neo和微信；已有库读取失败时保留旧图，请退出KOReader书籍后重试。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
@@ -1412,12 +1414,13 @@ class MainActivity : ComponentActivity() {
         val calendarStackOrderHint = addHint("说明：控制每日封面堆叠中最上方显示哪本书；最多仍显示4本，不改变每日阅读时长统计。")
         val coverFitSegment = bindSegmented("封面显示方式", coverFitModeGroup, coverFitOptions, isVertical = false)
         val timeUnitSegment = bindSegmented("时长显示单位", timeUnitGroup, timeUnitOptions, isVertical = false)
-        addHint("说明：小时模式更适合壁纸阅读，分钟模式更适合精确核对。")
+        val timeUnitHint = addHint("说明：小时模式更适合壁纸阅读，分钟模式更适合精确核对。")
         val weekStartRow = bindInputRow("选择起始日期", { selectedWeekStartYmd.ifBlank { currentWeekStartYmd() } }) { openWeekStartDatePicker() }.first
         weekStartText = weekStartRow.getChildAt(1) as TextView
         val weekEndRow = bindInputRow("选择结束日期", { selectedWeekEndYmd.ifBlank { currentWeekEndYmd() } }) { openWeekEndDatePicker() }.first
         weekEndText = weekEndRow.getChildAt(1) as TextView
 
+        val collageDetailsStart = root.childCount
         addSectionTitle("书单筛选", "控制展示书目与统计阈值")
         val includeUnreadRow = bindToggle("最近阅读包含未读（readingStatus=0）", includeUnreadCheck)
         addHint("说明：关闭后会尽量排除只进过书库但没真正开始读的书。")
@@ -1485,6 +1488,8 @@ class MainActivity : ComponentActivity() {
         val barcodeWidthSegment = bindSegmented("条码粗细强度", barcodeWidthGroup, barcodeWidthOptions, isVertical = false)
         val barcodeGapSegment = bindSegmented("条码留白密度", barcodeGapGroup, barcodeGapOptions, isVertical = false)
 
+        val collageDetailsEnd = root.childCount
+        val collageAutoStart = root.childCount
         addSectionTitle("自动刷新", "默认自动模式，可切换定时或熄屏触发")
         val autoToggleRow = bindToggle("启用自动刷新与自动覆盖保存", autoRefreshCheck)
         addHint("说明：开启后 App 会按自动模式覆盖保存同一张壁纸图片。")
@@ -1517,6 +1522,9 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { BackgroundExecutionDiagnostics.show(this@MainActivity) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
+        val collageAutoEnd = root.childCount
+        val collageHiddenViews = ((collageDetailsStart until collageDetailsEnd) + (collageAutoStart until collageAutoEnd)).map(root::getChildAt)
+        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。不受每日格子或 Top N 限制，仅手动生成。")
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
@@ -1683,6 +1691,11 @@ class MainActivity : ComponentActivity() {
         }
 
         fun updateConditionalVisibility() {
+            val collage = wallpaperModeGroup.checkedRadioButtonId == 1205
+            collageHint.visibility = if (collage) View.VISIBLE else View.GONE
+            periodHint.text = if (collage) "说明：按所选完整周期收集已有来源可确认的阅读／打开记录，同一本书跨天只放一次。微信读书使用已有日级记录和可确认的书架阅读时间，不能还原的历史不会用月排行补齐。" else originalPeriodHint
+            listOf(sourceHint, wallpaperModeHint, timeUnitSegment, timeUnitHint).forEach { it.visibility = if (collage) View.GONE else View.VISIBLE }
+            if (!collage) collageHiddenViews.forEach { it.visibility = View.VISIBLE }
             val customPeriod = periodGroup.checkedRadioButtonId == 4005
             weekStartRow.visibility = if (customPeriod) View.VISIBLE else View.GONE
             weekEndRow.visibility = if (customPeriod) View.VISIBLE else View.GONE
@@ -1692,7 +1705,7 @@ class MainActivity : ComponentActivity() {
 
             val koReader = sourceGroup.checkedRadioButtonId == 1006
             koreaderPathRow.visibility = if (koReader || sourceGroup.checkedRadioButtonId == 1005) View.VISIBLE else View.GONE
-            koreaderHint.visibility = if (koReader) View.VISIBLE else View.GONE
+            koreaderHint.visibility = if (koReader && !collage) View.VISIBLE else View.GONE
             includeUnreadRow.visibility = if (koReader) View.GONE else View.VISIBLE
             readingFilterSegment.visibility = if (koReader) View.GONE else View.VISIBLE
             koreaderFilterSegment.visibility = if (koReader) View.VISIBLE else View.GONE
@@ -1755,6 +1768,7 @@ class MainActivity : ComponentActivity() {
             autoModeHintText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
             autoStateText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
             autoWarningText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
+            if (collage) collageHiddenViews.forEach { it.visibility = View.GONE }
         }
 
         showChartCheck.setOnCheckedChangeListener { _, _ -> updateConditionalVisibility(); if (!isInitializingUi) applySettingsPreview() }
@@ -1956,6 +1970,12 @@ class MainActivity : ComponentActivity() {
         val settings = readSettingsFromUi()
         saveSettings(settings)
         saveAndApplyAutoRefreshSettings()
+        if (settings.wallpaperMode == "COLLAGE") {
+            statusText.text = "封面拼贴参数已保存，请点击“刷新预览”或“生成壁纸”。"
+            changeStateText.text = "状态: 封面拼贴仅手动生成｜尺寸: ${wallpaperSizeDisplayText(settings)}"
+            refreshPreview()
+            return
+        }
         if (settings.sourceMode == DataSourceMode.KOREADER) {
             previewBitmap = null
             statusText.text = "KOReader 参数已保存，可手动刷新预览或生成壁纸；自动刷新在所选时机执行。"
@@ -2038,6 +2058,7 @@ class MainActivity : ComponentActivity() {
 
     private fun generateAndSaveFromCurrentSettings() {
         val settings = readSettingsFromUi()
+        if (settings.wallpaperMode == "COLLAGE") { buildCoverCollage(save = true); return }
         if (settings.sourceMode == DataSourceMode.KOREADER) {
             buildKOReaderWallpaper(save = true)
             return
@@ -2553,6 +2574,64 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+
+    private var isBuildingCollage = false
+
+    private fun buildCoverCollage(save: Boolean) {
+        if (isBuildingCollage || isTestingWeRead || isBuildingKOReader) return
+        val settings = readSettingsFromUi()
+        saveSettings(settings)
+        saveAndApplyAutoRefreshSettings()
+        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) saveWeReadApiKeyFromUi()
+        val request = runCatching { AutoWallpaperGenerator.collageRequest(applicationContext) }.getOrElse {
+            statusText.text = "封面拼贴：${it.message}；未覆盖原壁纸"
+            return
+        }
+        val koReaderPath = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(applicationContext)
+        isBuildingCollage = true
+        changeStateText.text = "状态: 正在读取封面拼贴书单..."
+        Thread {
+            val result = runCatching {
+                com.dmer.neoreaderrecords.collage.CoverCollageGenerator.build(applicationContext, request) { current, total ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && isBuildingCollage && readSettingsFromUi() == settings) changeStateText.text = "状态: 正在生成封面拼贴 $current/$total（首次识别稍慢）"
+                    }
+                }
+            }
+            runOnUiThread {
+                isBuildingCollage = false
+                if (isFinishing || isDestroyed || readSettingsFromUi() != settings ||
+                    ((request.source == "KOREADER" || request.source == "MIXED") && com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(applicationContext) != koReaderPath)) {
+                    result.getOrNull()?.bitmap?.recycle()
+                    if (!isFinishing && !isDestroyed) changeStateText.text = "状态: 参数已更改，请重新生成封面拼贴"
+                    return@runOnUiThread
+                }
+                result.onSuccess { preview ->
+                    previewBitmap = preview.bitmap
+                    previewPresetText = wallpaperSizeDisplayText(settings)
+                    val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
+                    if (saved?.ok == true) lastSavedPath = saved.path
+                    val state = when {
+                        saved == null -> "预览已更新（未写入文件）"
+                        !saved.ok -> "保存失败：${saved.detail}"
+                        saved.fallback -> "已保存，请核对系统壁纸：${saved.detail}"
+                        else -> "已生成并保存：${saved.path}"
+                    }
+                    statusText.text = "封面拼贴 $state\n${preview.summary}"
+                    changeStateText.text = "状态: 封面拼贴 $state"
+                    refreshPreview()
+                    showPreviewPage()
+                }.onFailure { error ->
+                    statusText.text = "封面拼贴失败：${error.message ?: error.javaClass.simpleName}\n未覆盖已保存的壁纸。"
+                    changeStateText.text = "状态: 封面拼贴失败，未覆盖壁纸"
+                    AutoRefreshLog.e(applicationContext, "Collage manual generation failed", error)
+                    refreshPreview()
+                    showPreviewPage()
+                }
+            }
+        }.start()
+    }
+
     private fun buildKOReaderWallpaper(save: Boolean) {
         if (isBuildingKOReader) return
         val settings = readSettingsFromUi()
@@ -2707,6 +2786,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildSourcePreviewForWallpaperMode(settings: Settings): AutoWallpaperGenerator.PreviewResult? {
+        if (settings.wallpaperMode == "COLLAGE") return com.dmer.neoreaderrecords.collage.CoverCollageGenerator.build(
+            applicationContext, AutoWallpaperGenerator.collageRequest(applicationContext)) { _, _ -> }
         return if (settings.sourceMode == DataSourceMode.MIXED) {
             AutoWallpaperGenerator.buildMixedPreviewFromPrefs(applicationContext, "A")
         } else {
@@ -2934,6 +3015,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshPreviewData() {
         val settings = readSettingsFromUi()
+        if (settings.wallpaperMode == "COLLAGE") { buildCoverCollage(save = false); return }
         if (settings.sourceMode == DataSourceMode.KOREADER) {
             buildKOReaderWallpaper(save = false)
             return
@@ -3220,6 +3302,7 @@ class MainActivity : ComponentActivity() {
             1202 -> "COVER"
             1203 -> "AUTO_COVER"
             1204 -> "CALENDAR"
+            1205 -> "COLLAGE"
             else -> "STATS"
         }
         val statsTemplate = when (statsTemplateGroup.checkedRadioButtonId) {
