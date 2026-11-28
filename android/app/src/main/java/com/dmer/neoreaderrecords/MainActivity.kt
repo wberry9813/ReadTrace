@@ -1342,6 +1342,12 @@ class MainActivity : ComponentActivity() {
         root.addView(hiddenHost)
 
         addSectionTitle("数据与统计", "周期、数据来源、设备尺寸与时长单位")
+        root.addView(Button(this).apply {
+            text = "KOReader 读取诊断（实验）"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, com.dmer.neoreaderrecords.koreader.KOReaderDiagnosticsActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bindToggle("启用阅读数据落库", readingDataStoreCheck)
         addHint("说明：默认关闭以降低低性能墨水屏设备的历史扫描、封面缓存和数据库写入开销。开启后会在启动、解锁或定时任务中维护 Neo 与微信读书日级记录，供微信/混合月历持续积累历史；关闭不会删除已有数据，Neo 月历仍可实时读取，微信和混合月历只能手动查看已有缓存，自动任务会保留现有壁纸。")
         val booxDevicePresetRow = bindRadioChoiceRow("阅读器尺寸预设", booxDevicePresetGroup, booxDevicePresetOptions)

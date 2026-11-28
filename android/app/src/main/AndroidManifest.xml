@@ -35,6 +35,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".koreader.KOReaderDiagnosticsActivity" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
