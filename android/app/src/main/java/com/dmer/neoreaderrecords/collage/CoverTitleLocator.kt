@@ -15,6 +15,13 @@ internal object CoverTitleLocator {
     private val excluded = listOf("collector", "edition", "isbn", "shonenmagazine", "koxmoe", "kmoexyz", "起点中文网", "起点读书", "全球销量", "全球銷量", "出版社", "publisher", "copyright", "volume", "中文出版", "正式授權", "正式授权", "繁體中文", "繁体中文")
     private val domain = Regex("(?i)(?:https?://|www\\.|[a-z0-9-]+\\s*\\.\\s*(?:com|net|org|cn|xyz|moe|io|cc)\\b)")
     private fun normalize(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    private fun authorMatches(author: String, text: String): Boolean {
+        if (author in text || text in author) return true
+        // Metadata may use kana while the cover uses romaji, with one Han variant in OCR.
+        val authorHan = author.filter { it in '\u3400'..'\u9fff' }
+        val textHan = text.filter { it in '\u3400'..'\u9fff' }
+        return authorHan.length >= 3 && textHan.length in 2..(authorHan.length + 1) && textHan.startsWith(authorHan.take(2))
+    }
     private fun kana(text: String) = text.count { it in '\u3040'..'\u30ff' } >= 2
     private fun latin(text: String) = text.count { it in 'a'..'z' }.toFloat() / text.length.coerceAtLeast(1) > .6f
     private fun lcs(a: String, b: String): Int {
@@ -51,7 +58,7 @@ internal object CoverTitleLocator {
                 val cov = coverage(key, text)
                 if (text.last() in listOf('著', '編', '编') && cov < .6) return@mapNotNull null
                 if (listOf("原作", "漫画", "漫畫", "编著", "編著", "著者", "作者").any(text::startsWith)) return@mapNotNull null
-                if (authors.any { it in text || text in it } && cov < .5) return@mapNotNull null
+                if (authors.any { authorMatches(it, text) } && cov < .5) return@mapNotNull null
                 if ('《' in line.text && '》' in line.text && line.box.top > height * .72) return@mapNotNull null
                 if (text.length == 1 && !(text in key && glyph / maxOf(width, height) > .045)) return@mapNotNull null
                 node

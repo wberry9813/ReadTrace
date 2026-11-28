@@ -66,6 +66,14 @@ class CoverTitleLocatorTest {
         assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), result)
     }
 
+    @Test fun authorWithRomajiOrOneHanVariantIsExcludedEvenWhenMetadataUsesKana() {
+        val result = CoverTitleLocator.find("薰香花朵凜然綻放 - 卷09", "三香見サカ", 1000, 1600, listOf(
+            line("三香見SAKA", 80f, 300f, 150f, 700f, 1),
+            line("三香见サカ", 80f, 300f, 150f, 700f, 0)
+        ))
+        assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), result)
+    }
+
     @Test fun unreadableCoverFallsBackWithoutInventingTextOrCoordinates() {
         assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), CoverTitleLocator.find("未知艺术字", null, 200, 300, emptyList()))
     }
