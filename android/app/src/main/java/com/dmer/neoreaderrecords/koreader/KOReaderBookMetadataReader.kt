@@ -38,7 +38,7 @@ internal data class KOReaderMetadataReport(
     fun toDisplayText(stats: KOReaderDiagnosticReport): String = buildString {
         appendLine("\n封面与状态诊断（显示当前旁路快照，不改写历史时长）")
         appendLine("范围书籍${stats.books.size}本，身份核验匹配${matched.size}本，未确认${stats.books.size - matched.size}本。")
-        appendLine("独立旁路索引${indexed.size}本，其中读完${indexed.count { it.state == KOReaderBookState.COMPLETE }}本；索引不代表周期书单。")
+        appendLine("元数据索引${indexed.size}本，其中旁路${indexed.count { it.sidecar != null }}本、读完${indexed.count { it.state == KOReaderBookState.COMPLETE }}本；索引不代表周期书单。")
         stats.books.take(20).forEach { book ->
             val meta = matched[book.id]
             val bitmap = meta?.cover()

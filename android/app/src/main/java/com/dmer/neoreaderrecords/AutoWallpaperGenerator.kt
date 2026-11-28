@@ -197,14 +197,14 @@ object AutoWallpaperGenerator {
                     "LATEST_TOP" -> visibleRecords.sortedByDescending { it.lastReadSeconds }
                     else -> visibleRecords.sortedByDescending { it.seconds }
                 }
-                val books = orderCalendarStack(sorted.take(4).map { row ->
+                val books = sorted.take(4).map { row ->
                     val book = metadata.getValue(row.bookId)
                     val detail = details.matched[row.bookId]
                     val state = details.state(row.bookId)
                     CalendarCoverItem(book.title, book.authors, source.bookKey(report, row.bookId), state.code,
                         Math.multiplyExact(row.seconds, 1000L), Math.multiplyExact(row.lastReadSeconds, 1000L), covers[row.bookId],
                         state.label, detail?.progressText ?: "未知")
-                }, s.calendarStackOrder)
+                }.let { if (s.calendarTemplate == "ROUNDED_CARD") it else orderCalendarStack(it, s.calendarStackOrder) }
                 CalendarDayCell(day, cursor.get(Calendar.DAY_OF_MONTH), day in start..end,
                     Math.multiplyExact(records.sumOf { it.seconds }, 1000L),
                     records.sumOf { it.records }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), 0, books, "KOREADER")
