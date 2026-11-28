@@ -451,3 +451,5 @@ KOReader 自动刷新复用现有开关，使用独立读取流程和成功时�
 当前仅支持可访问的文件路径；统计库发现非空 WAL/事务日志或读取期间文件变化时停止，持续出现时请正常退出 KOReader 后再试。尚未支持 SAF 和 Zstd 缩略图缓存解码，非 EPUB 格式目前仅可使用自定义图片封面。v1.0.7已纳入正式发布线，安装包仍以Release发布状态为准；早期阶段记录见[读取模块验证](docs/koreader-reader-probe-validation.md)、[壁纸来源接入验证](docs/koreader-wallpaper-validation.md)及[封面进度与状态验证](docs/koreader-book-metadata-validation.md)。
 
 混合来源复用上述KOReader路径，并使用通用书单状态筛选；独立KOReader筛选保持单独保存。KOReader保留短记录，不套用Neo最小时长阈值，不读取KOReader摘录，也不将其记录写入App阅读库。混合来源仍在解锁后或每日定时执行，不在熄屏瞬间联网；自动混合月历仍需开启阅读落库。详见[混合接入与Leaf5验证](docs/koreader-mixed-source-validation.md)。
+
+封面拼贴的实现范围与测试记录见 [验证记录](docs/cover-collage-validation.md)。
