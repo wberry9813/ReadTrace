@@ -1,5 +1,7 @@
 # KOReader 统计壁纸与月历接入验证
 
+本文记录早期手动接入阶段；当前能力与限制见[自动刷新与 Leaf5 验证](koreader-auto-refresh-validation.md)。
+
 本页记录初次壁纸接入时的边界。后续封面、进度与读完状态接入见[元数据验证记录](koreader-book-metadata-validation.md)，当前能力以该记录及 README 为准。
 
 2026年11月28日，`codex/koreader-wallpapers` 在已验证的只读模块上接入独立 KOReader 数据来源，支持手动预览、生成统计壁纸和月历。保持测试版本 1.0.6（109），未合入 main 或 release，未发布。读取阶段基线见[只读诊断记录](koreader-reader-probe-validation.md)。

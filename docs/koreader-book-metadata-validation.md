@@ -1,5 +1,7 @@
 # KOReader 封面进度与读完状态验证
 
+本文记录封面与状态接入阶段；后续自动刷新见[自动刷新与 Leaf5 验证](koreader-auto-refresh-validation.md)。
+
 2026年11月28日，`codex/koreader-book-metadata` 在已验证的独立 KOReader 来源上接入当前进度、在读/读完/搁置标记，以及自定义图片与 EPUB 封面。Leaf5 已保留数据覆盖安装。测试版本仍为1.0.6（109），未合入 main 或 release，未发布。
 
 ## 元数据与身份规则
