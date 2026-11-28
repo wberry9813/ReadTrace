@@ -415,6 +415,6 @@ android/app/build/outputs/apk/release/
 
 设置 → 数据来源 → KOReader，支持刷新预览、生成统计壁纸和月历，暂不加入混合来源。统计按所选周期内的逐页记录汇总；月历复用原周期规则。不依赖“启用阅读数据落库”，也不套用 Neo 的最小时长阈值。按书籍采样身份核验旁路文件后读取当前百分比进度和在读、读完、搁置标记；读完状态不由进度推算。封面支持自定义图片及 EPUB 内嵌封面，缺图时书名占位，状态无法确认时显示未知。KOReader 的状态筛选独立保存，默认全部；暂不读取摘录。
 
-KOReader 自动刷新复用现有开关和触发入口，使用独立读取流程和成功时间。熄屏稍等落盘后读取，亮屏/解锁补读新内容；相同数据不重复保存，壁纸被删除或被其它来源覆盖时重新生成。源库忙碌会有限重试，读取失败保留旧图。每日模式沿用现有系统定时器；Leaf5 的后台残留限制已定位并解除，休眠仍可能延后投递，见[自动刷新验证](docs/koreader-auto-refresh-validation.md)及[每日定时验证](docs/leaf5-daily-alarm-validation.md)。
+KOReader 自动刷新复用现有开关，使用独立读取流程和成功时间。熄屏稍等落盘后读取，亮屏/解锁补读新内容；相同数据不重复保存，壁纸被删除或被其它来源覆盖时重新生成。源库忙碌会有限重试，读取失败保留旧图。每日模式使用 KOReader 独立调度，仅在系统已允许后台和定时能力时安排，条件不足明确提示未安排，不影响其它来源。Leaf5 已验证进程结束、设备休眠后系统自动触发并保存图片，详见[自动刷新验证](docs/koreader-auto-refresh-validation.md)及[每日定时验证](docs/leaf5-daily-alarm-validation.md)。
 
 当前仅支持可访问的文件路径；统计库发现非空 WAL/事务日志或读取期间文件变化时停止，持续出现时请正常退出 KOReader 后再试。尚未支持 SAF 和 Zstd 缩略图缓存解码，非 EPUB 格式目前仅可使用自定义图片封面。此功能未合入正式发布线，早期阶段记录见[读取模块验证](docs/koreader-reader-probe-validation.md)、[壁纸来源接入验证](docs/koreader-wallpaper-validation.md)及[封面进度与状态验证](docs/koreader-book-metadata-validation.md)。
