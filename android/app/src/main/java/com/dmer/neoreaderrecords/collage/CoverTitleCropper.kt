@@ -76,7 +76,7 @@ internal class CoverTitleCropper(private val context: Context) : Closeable {
     }.getOrNull()
     private fun fingerprint(bitmap: Bitmap, title: String, author: String?): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update("title-block-v5-cn16.0.1-jp16.0.1|${bitmap.width}|${bitmap.height}|$title|$author".toByteArray())
+        digest.update("title-block-v6-cn16.0.1-jp16.0.1|${bitmap.width}|${bitmap.height}|$title|$author".toByteArray())
         val pixels = ByteBuffer.allocate(bitmap.byteCount)
         bitmap.copyPixelsToBuffer(pixels)
         digest.update(pixels.array())

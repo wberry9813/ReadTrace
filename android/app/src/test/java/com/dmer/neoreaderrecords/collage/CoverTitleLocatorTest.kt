@@ -74,6 +74,15 @@ class CoverTitleLocatorTest {
         assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), result)
     }
 
+    @Test fun smallerChineseContinuationBelowEnglishTitleIsNotCutOff() {
+        val result = CoverTitleLocator.find("OpenAI Codex从入门到精通", null, 1000, 1600, listOf(
+            line("OpenAI Codex", 50f, 40f, 850f, 140f),
+            line("从入门到精通", 80f, 250f, 660f, 100f)
+        ))
+        assertTrue(result.cropped)
+        assertTrue("Chinese continuation was clipped", result.box.bottom * 1600 >= 350)
+    }
+
     @Test fun unreadableCoverFallsBackWithoutInventingTextOrCoordinates() {
         assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), CoverTitleLocator.find("未知艺术字", null, 200, 300, emptyList()))
     }

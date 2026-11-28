@@ -114,6 +114,21 @@ internal object CoverTitleLocator {
             val intersection = overlap(box, other.box, false) * overlap(box, other.box, true)
             other.nodes.first().model != best.nodes.first().model && intersection / (box.area + other.box.area - intersection).coerceAtLeast(1f) > .55 && other.box.area < box.area * 2
         }.forEach { box = box.union(it.box) }
+        if (best.coverage in .55f..<.98f) {
+            val retained = best.nodes.toMutableList()
+            fun matched(nodes: List<Node>): Int = listOf(nodes, nodes.sortedWith(compareBy<Node> { it.box.top }.thenBy { it.box.left }), nodes.sortedWith(compareBy<Node> { it.box.left }.thenBy { it.box.top }))
+                .maxOf { order -> lcs(key, order.joinToString("") { it.text }) }
+            repeat(3) {
+                val previous = matched(retained)
+                all.filter { node ->
+                    val shared = lcs(key, node.text)
+                    val aligned = overlap(box, node.box, false) / minOf(box.width, node.box.width).coerceAtLeast(1f) >= .35 ||
+                        overlap(box, node.box, true) / minOf(box.height, node.box.height).coerceAtLeast(1f) >= .35
+                    node !in retained && node.glyph / glyph in .35f..1.8f && shared >= 2 && shared.toFloat() / node.text.length >= .5 &&
+                        aligned && (gap(box, node.box, false) + gap(box, node.box, true)) <= glyph * 1.6 && matched(retained + node) > previous
+                }.maxByOrNull { matched(retained + it) }?.let { retained += it; box = box.union(it.box) }
+            }
+        }
         if (box.height / box.width > 2.5) repeat(3) {
             all.filter { node ->
                 overlap(box, node.box, false) / minOf(box.width, node.box.width).coerceAtLeast(1f) >= .55 &&
