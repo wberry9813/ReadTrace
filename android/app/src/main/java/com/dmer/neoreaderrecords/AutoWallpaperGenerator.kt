@@ -745,7 +745,7 @@ object AutoWallpaperGenerator {
 
     private fun buildPreviewInternal(context: Context, sourceMark: String, fromAutoWorker: Boolean): PreviewResult? {
         val s = readSettings(context)
-        // 新来源暂未开放自动刷新，禁止落入 Neo 默认分支。
+        // KOReader 使用独立入口，禁止误入 Neo 默认分支。
         if (s.sourceMode == "KOREADER") return null
         if (s.wallpaperMode == "CALENDAR") {
             return buildLocalCalendarPreviewForSettings(context, s, "M")

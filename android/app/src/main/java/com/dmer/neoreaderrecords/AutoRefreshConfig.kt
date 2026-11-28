@@ -17,8 +17,8 @@ object AutoRefreshConfig {
     const val MODE_SCREEN_OFF = "SCREEN_OFF"
 
     fun isEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_AUTO_ENABLED, true)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_ENABLED, true)
     }
 
     fun isReadingDataStoreEnabled(context: Context): Boolean {
