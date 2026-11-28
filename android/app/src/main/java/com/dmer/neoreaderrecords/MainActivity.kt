@@ -1705,7 +1705,13 @@ class MainActivity : ComponentActivity() {
                 if (view is ViewGroup) for (i in 0 until view.childCount) restrictKOReaderModes(view.getChildAt(i))
             }
             restrictKOReaderModes(wallpaperModeSegment)
-            if (koReader && wallpaperModeGroup.checkedRadioButtonId in listOf(1202, 1203)) wallpaperModeGroup.check(1201)
+            if (koReader && wallpaperModeGroup.checkedRadioButtonId in listOf(1202, 1203)) {
+                // 这些单选框使用运行时ID，直接选中已有控件，不把数字当作资源ID传入。
+                for (i in 0 until wallpaperModeGroup.childCount) {
+                    val radio = wallpaperModeGroup.getChildAt(i) as? RadioButton ?: continue
+                    if (radio.id == 1201) radio.isChecked = true
+                }
+            }
             val coverOptsVisible = wallpaperModeGroup.checkedRadioButtonId == 1202 || wallpaperModeGroup.checkedRadioButtonId == 1203
             coverFitSegment.visibility = if (coverOptsVisible) View.VISIBLE else View.GONE
             val statsVisible = wallpaperModeGroup.checkedRadioButtonId == 1201
