@@ -48,6 +48,14 @@ Leaf5、Android13，通过 USB 覆盖安装并保持连接供电。使用真实�
 
 证据为 `weread-before-trigger-system.txt`、`weread-offline-after-trigger-system.txt`、对应 Wi-Fi 状态及 `after-offline-auto.log`。本次只修每日唤起，不能把系统主动关闭 Wi-Fi 等同于定时未触发。
 
+## 微信休眠联网对照结果
+
+为验证网络可用时的原联网流程，只在系统电源页临时将“休眠后Wi-Fi”由关闭改为开启，App 代码和权限不变。WEREAD 来源、原月历参数，每日15:02；PID30359在退到桌面后由 `am kill` 结束。设备再次 Dozing，Wi-Fi 状态为 enabled，等待中没有屏幕操作。
+
+15:02:00.187收到定时，15:02:00.203安排11月29日15:02，15:02:00.213调用原 Worker。按原3500毫秒等待后，15:02:05.323月统计接口返回200，读取39819秒、28个日桶和5本周期候选；书架、进度及摘录读取仍按原流程执行。15:02:07.896第一次尝试成功保存 network+db 月历，fallback=false，状态仍为 Dozing。
+
+这次证明设备保留休眠网络时，无须人工解锁即可完成原微信联网生成。图片为 `weread-daily-online.png`，系统与网络前后证据为 `weread-online-before-trigger-*` 和 `weread-online-after-trigger-*`。测试后已在系统页恢复“休眠后Wi-Fi：关闭”，前后电源页记录为 `power-wifi-before.xml` 与 `power-wifi-restored.xml`。
+
 ## 用户验证重点
 
 1. 各来源选择每日模式，核对下次时间；系统能力不足应显示未安排。
