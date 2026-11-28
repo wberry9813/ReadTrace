@@ -100,6 +100,13 @@ class WeReadStatusContextTest {
             assertEquals(2, property(book, "getStatus"))
             assertEquals("80%", property(book, "getProgressText"))
         }
+        WeReadStatusContext(context, key, { shelf(false) }, {
+            WeReadClient.BookProgressResult(true, 100, 0, 0, "fixture")
+        }).use {
+            val book = statisticsBook(it)
+            assertEquals(1, property(book, "getStatus"))
+            assertEquals("100%", property(book, "getProgressText"))
+        }
         WeReadStatusContext(context, "new-account", ::failure, {
             WeReadClient.BookProgressResult(false, null, 0, 0, "fixture failure")
         }).use {
@@ -123,9 +130,12 @@ class WeReadStatusContextTest {
             null, 60_000, "80%", 1, "SHELF_EVENT", start)
         assertEquals(1, ReadingDataStore.upsertDailyBooks(context, listOf(old), "test"))
         var shelfCalls = 0
-        WeReadStatusContext(context, key, { shelfCalls++; shelf(true) }, {
-            WeReadClient.BookProgressResult(true, 80, 0, 0, "fixture")
-        }).use { statusContext ->
+        for (storeEnabled in listOf(true, false)) {
+            context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(AutoRefreshConfig.KEY_READING_DATA_STORE_ENABLED, storeEnabled).commit()
+            WeReadStatusContext(context, key, { shelfCalls++; shelf(true) }, {
+                WeReadClient.BookProgressResult(true, 80, 0, 0, "fixture")
+            }).use { statusContext ->
             val book = statisticsBook(statusContext)
             val settings = AutoWallpaperGenerator.javaClass.getDeclaredMethod("readSettings", Context::class.java)
                 .apply { isAccessible = true }.invoke(AutoWallpaperGenerator, context)
@@ -138,8 +148,9 @@ class WeReadStatusContextTest {
             val books = property(cells.first()!!, "getBooks") as List<*>
             assertEquals(2, property(books.first()!!, "getStatus"))
             assertEquals(property(book, "getStatus"), property(books.first()!!, "getStatus"))
+            }
         }
-        assertEquals(1, shelfCalls)
+        assertEquals(2, shelfCalls) // 每次构建一次，而非每个模板或每条日记录一次。
         assertEquals(listOf(old), ReadingDataStore.queryDailyBooks(context, "WEREAD", date, date))
     }
 
