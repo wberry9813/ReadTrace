@@ -406,3 +406,9 @@ Release APK 输出位置：
 ```text
 android/app/build/outputs/apk/release/
 ```
+
+### KOReader 读取诊断 实验
+
+开发分支新增入口：设置 → 数据与统计 → KOReader 读取诊断（实验）。可读取本机可访问的 `statistics.sqlite3`，查看历史总量、日期范围书单和日级分组；日期都留空时读取全部历史。不会套用 Neo 的一分钟单次记录阈值。
+
+当前仅支持可访问的文件路径；发现非空 WAL/事务日志或读取期间文件变化时停止，并提示正常退出 KOReader 后重试。尚未支持 SAF、读完标记、进度、封面、壁纸生成或 KOReader 自动刷新。此功能未合入正式发布线，测试及 Leaf5 真实数据对照见 [KOReader 诊断验证记录](docs/koreader-reader-probe-validation.md)。
