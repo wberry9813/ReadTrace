@@ -85,7 +85,8 @@ object AutoWallpaperGenerator {
         val footerLabel: String = "Neo 本地月历 · 近似匹配",
         val showDurationOnlyLabel: Boolean = true,
         val showFooterLabel: Boolean = true,
-        val showDaySourceLabel: Boolean = false
+        val showDaySourceLabel: Boolean = false,
+        val totalBookCount: Int? = null
     )
     private data class CalendarMonthFrame(
         val monthStart: Long,
@@ -200,7 +201,7 @@ object AutoWallpaperGenerator {
             }
             val data = CalendarBuildData(frame.monthStart, frame.monthEnd, frame.weekRows, cells,
                 report.rangeRows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), report.dailyBooks.size, 0,
-                footerLabel = "KOReader · 书名占位 · 状态未知", showDurationOnlyLabel = false)
+                footerLabel = "KOReader · 书名占位 · 状态未知", showDurationOnlyLabel = false, totalBookCount = report.books.size)
             bitmap = drawCalendarWallpaper(context, data, s, "K")
             displayed = report.books.size
         } else {
@@ -2295,13 +2296,14 @@ object AutoWallpaperGenerator {
         val uniqueBooks = data.cells
             .filter { it.inMonth }
             .flatMap { it.books }
-            .distinctBy { calendarBookIdentity(it.title) }
+            .distinctBy { if (s.sourceMode == "KOREADER") it.path else calendarBookIdentity(it.title) }
         val activeDays = data.cells.count { it.inMonth && it.totalMs > 0L }
         val averagePerActiveDay = if (activeDays > 0) totalDuration / activeDays else 0L
         canvas.drawText("总时长 ${compactDuration(totalDuration)}", w - marginX, top + title.textSize * 0.46f, summaryPaint)
         summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
-        canvas.drawText("日均 ${compactDuration(averagePerActiveDay)} · 读过${uniqueBooks.size}本", w - marginX, top + title.textSize * 0.82f, summaryPaint)
-        canvas.drawText("读完${uniqueBooks.count { it.status == 2 }}本 · ${data.matchedRows}次记录", w - marginX, top + title.textSize * 1.18f, summaryPaint)
+        canvas.drawText("日均 ${compactDuration(averagePerActiveDay)} · 读过${data.totalBookCount ?: uniqueBooks.size}本", w - marginX, top + title.textSize * 0.82f, summaryPaint)
+        val statusSummary = if (s.sourceMode == "KOREADER") "状态未知 · 书名占位" else "读完${uniqueBooks.count { it.status == 2 }}本 · ${data.matchedRows}次记录"
+        canvas.drawText(statusSummary, w - marginX, top + title.textSize * 1.18f, summaryPaint)
 
         val gridTop = top + title.textSize + h * 0.035f
         val gridLeft = marginX
@@ -2468,17 +2470,19 @@ object AutoWallpaperGenerator {
         val totalDuration = inMonthCells.sumOf { it.totalMs }
         val activeDays = inMonthCells.count { it.totalMs > 0L }
         val coveredDays = inMonthCells.count { it.books.isNotEmpty() }
-        val uniqueBooks = inMonthCells.flatMap { it.books }.distinctBy { calendarBookIdentity(it.title) }
+        val uniqueBooks = inMonthCells.flatMap { it.books }.distinctBy { if (s.sourceMode == "KOREADER") it.path else calendarBookIdentity(it.title) }
+        val bookCount = data.totalBookCount ?: uniqueBooks.size
         val avg = if (activeDays > 0) totalDuration / activeDays else 0L
         val summaryRight = w - marginX
         canvas.drawText("总时长 ${compactDuration(totalDuration)}", summaryRight, top + titlePaint.textSize * 0.50f, summaryPaint)
         if (!narrow) {
             summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
             canvas.drawText("日均 ${compactDuration(avg)} · ${activeDays}天记录", summaryRight, top + titlePaint.textSize * 0.84f, summaryPaint)
-            canvas.drawText("读过${uniqueBooks.size}本 · ${coveredDays}天封面", summaryRight, top + titlePaint.textSize * 1.18f, summaryPaint)
+            val bookSummary = if (s.sourceMode == "KOREADER") "读过${bookCount}本 · 书名占位" else "读过${bookCount}本 · ${coveredDays}天封面"
+            canvas.drawText(bookSummary, summaryRight, top + titlePaint.textSize * 1.18f, summaryPaint)
         } else {
             summaryPaint.typeface = Typeface.create(bodyFace, Typeface.NORMAL)
-            canvas.drawText("${activeDays}天 · ${uniqueBooks.size}本", summaryRight, top + titlePaint.textSize * 0.88f, summaryPaint)
+            canvas.drawText("${activeDays}天 · ${bookCount}本", summaryRight, top + titlePaint.textSize * 0.88f, summaryPaint)
         }
 
         val gridLeft = marginX
@@ -2564,20 +2568,25 @@ object AutoWallpaperGenerator {
                 }
 
                 val dayText = cell.dayOfMonth.toString()
+                val koPlaceholder = cell.sourceKind == "KOREADER" && book != null && book.bitmap == null
                 dayPaint.color = when {
+                    koPlaceholder -> Color.rgb(42, 24, 22)
                     book != null -> Color.WHITE
                     col == 6 -> Color.argb(alpha, 200, 56, 48)
                     else -> Color.argb(alpha, 42, 24, 22)
                 }
                 val oldSize = dayPaint.textSize
                 val oldAlign = dayPaint.textAlign
-                if (book != null) {
+                if (koPlaceholder) {
+                    dayPaint.textSize = oldSize * 0.70f
+                    dayPaint.clearShadowLayer()
+                } else if (book != null) {
                     dayPaint.textSize = oldSize * 1.16f
                     dayPaint.setShadowLayer(cardSide * 0.035f, 0f, cardSide * 0.012f, Color.argb(120, 0, 0, 0))
                 } else {
                     dayPaint.clearShadowLayer()
                 }
-                val dayBase = card.centerY() - (dayPaint.descent() + dayPaint.ascent()) / 2f
+                val dayBase = if (koPlaceholder) card.top + cardSide * 0.28f else card.centerY() - (dayPaint.descent() + dayPaint.ascent()) / 2f
                 canvas.drawText(dayText, card.centerX(), dayBase, dayPaint)
                 dayPaint.textSize = oldSize
                 dayPaint.textAlign = oldAlign
@@ -2729,7 +2738,8 @@ object AutoWallpaperGenerator {
         y += titlePaint.textSize * 0.92f
         val status = WeReadBookStatusPolicy.label(featured.item.status, compact = true)
         val author = featured.item.author?.takeIf { it.isNotBlank() } ?: "未知作者"
-        val meta = "$author · ${compactDuration(featured.durationMs)} · $status"
+        val duration = if (featured.item.path.startsWith("koreader:") && featured.durationMs in 1L..59_999L) "${featured.durationMs / 1000L}s" else compactDuration(featured.durationMs)
+        val meta = "$author · $duration · $status"
         drawFittedText(canvas, meta, textLeft, y, metaPaint, textW, Paint.Align.LEFT, 0.76f)
         y += metaPaint.textSize * 1.48f
 
