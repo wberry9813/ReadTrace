@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var showBookDurationCheck: CheckBox
     private lateinit var minDurationInput: EditText
     private lateinit var topNInput: EditText
+    private lateinit var collageCountInput: EditText
     private lateinit var titleInput: EditText
     private lateinit var titleSizeInput: EditText
     private lateinit var bodySizeInput: EditText
@@ -282,7 +283,8 @@ class MainActivity : ComponentActivity() {
         val yAxisMode: YAxisMode,
         val yAxisFixedMaxMinutes: Int,
         val titleFont: String,
-        val bodyFont: String
+        val bodyFont: String,
+        val collageCount: Int = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1337,6 +1339,9 @@ class MainActivity : ComponentActivity() {
 
         minDurationInput = makeInput(prefs.getInt("min_duration_minutes", 1).toString())
         topNInput = makeInput(prefs.getInt("top_n", 5).coerceIn(1, 5).toString())
+        collageCountInput = makeInput(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(prefs.getInt(
+            com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF,
+            com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)).toString())
         titleInput = makeInput(prefs.getString("receipt_title", "阅读账单") ?: "阅读账单")
         titleSizeInput = makeInput((prefs.getFloat("receipt_title_size", 74f)).toInt().toString())
         bodySizeInput = makeInput((prefs.getFloat("receipt_body_size", 34f)).toInt().toString())
@@ -1378,6 +1383,9 @@ class MainActivity : ComponentActivity() {
         val sourceHint = addHint("说明：Neo 阅读器读取文石本地数据库；微信读书需要联网。混合来源合计Neo、微信与可读取的KOReader时长，书单统一排序；KOReader同名书按来源单独展示，月历K表示KOReader、M表示多来源，封面按最近阅读时间选择。KOReader统计库不存在时仍使用Neo和微信；已有库读取失败时保留旧图，请退出KOReader书籍后重试。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
         val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
+        val collageCountSlider = bindSlider("封面数量（拼贴密度）", collageCountInput,
+            com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MIN_COUNT, com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MAX_COUNT)
+        val collageCountHint = addHint("默认20本，可选1～60本。数量越少书名越大，数量越多排布越密。按所选周期内最近阅读优先，缺封面自动顺延补齐；不足时按实际数量生成。仅用于封面拼贴，独立保存。")
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
         val statsTemplateHint = addHint("说明：阅读账单显示时长、进度和图表；摘录菜单显示主厨、价格和账单合计；读书菜单显示品类、厨师、每本书备注/摘录，不显示价格，继续支持图表和条码。")
         val bookNoteModeSegment = bindSegmented("书单备注来源", bookNoteModeGroup, bookNoteModeOptions, isVertical = true)
@@ -1524,7 +1532,7 @@ class MainActivity : ComponentActivity() {
 
         val collageAutoEnd = root.childCount
         val collageHiddenViews = ((collageDetailsStart until collageDetailsEnd) + (collageAutoStart until collageAutoEnd)).map(root::getChildAt)
-        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。不受每日格子或 Top N 限制，仅手动生成。")
+        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制，仅手动生成。")
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
@@ -1692,7 +1700,7 @@ class MainActivity : ComponentActivity() {
 
         fun updateConditionalVisibility() {
             val collage = wallpaperModeGroup.checkedRadioButtonId == 1205
-            collageHint.visibility = if (collage) View.VISIBLE else View.GONE
+            listOf(collageHint, collageCountSlider, collageCountHint).forEach { it.visibility = if (collage) View.VISIBLE else View.GONE }
             periodHint.text = if (collage) "说明：按所选完整周期收集已有来源可确认的阅读／打开记录，同一本书跨天只放一次。微信读书使用已有日级记录和可确认的书架阅读时间，不能还原的历史不会用月排行补齐。" else originalPeriodHint
             listOf(sourceHint, wallpaperModeHint, timeUnitSegment, timeUnitHint).forEach { it.visibility = if (collage) View.GONE else View.VISIBLE }
             if (!collage) collageHiddenViews.forEach { it.visibility = View.VISIBLE }
@@ -1874,6 +1882,13 @@ class MainActivity : ComponentActivity() {
         titleFontSpinner.setOnItemSelectedListener(SimpleItemSelectedListener { if (!isInitializingUi) applySettingsPreview() })
         bodyFontSpinner.setOnItemSelectedListener(SimpleItemSelectedListener { if (!isInitializingUi) applySettingsPreview() })
         minDurationInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!isInitializingUi) applySettingsPreview()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        collageCountInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (!isInitializingUi) applySettingsPreview()
@@ -3272,6 +3287,8 @@ class MainActivity : ComponentActivity() {
         val showBookDuration = showBookDurationCheck.isChecked
         val minDurationMinutes = minDurationInput.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 1
         val topN = topNInput.text.toString().trim().toIntOrNull()?.coerceIn(1, 5) ?: 5
+        val collageCount = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(collageCountInput.text.toString().trim().toIntOrNull()
+            ?: com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)
         val weekStart = selectedWeekStartYmd.ifBlank { currentWeekStartYmd() }
         val weekEnd = selectedWeekEndYmd.ifBlank { currentWeekEndYmd() }
         val periodMode = when (periodGroup.checkedRadioButtonId) {
@@ -3394,7 +3411,7 @@ class MainActivity : ComponentActivity() {
         }
         val titleFont = fontSpec(titleFontSpinner.selectedItem?.toString() ?: "SERIF_BOLD")
         val bodyFont = fontSpec(bodyFontSpinner.selectedItem?.toString() ?: "MONO")
-        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont)
+        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont, collageCount)
     }
 
     private fun saveSettings(settings: Settings) {
@@ -3407,6 +3424,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("show_book_duration", settings.showBookDuration)
             .putInt("min_duration_minutes", settings.minDurationMinutes)
             .putInt("top_n", settings.topN)
+            .putInt(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF, settings.collageCount)
             .putString("week_start", settings.weekStartYmd)
             .putString("week_end", settings.weekEndYmd)
             .putString("period_mode", settings.periodMode.name)

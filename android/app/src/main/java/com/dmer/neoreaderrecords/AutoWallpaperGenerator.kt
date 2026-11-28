@@ -1395,7 +1395,9 @@ object AutoWallpaperGenerator {
         val settings = readSettings(context)
         val range = requireNotNull(resolvePeriodRange(settings)) { "请检查起止日期" }
         val size = resolveWallpaperSize(settings)
-        return com.dmer.neoreaderrecords.collage.CollageRequest(settings.sourceMode, range.first, range.second, size.width, size.height)
+        val limit = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(context.getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
+            .getInt(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF, com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT))
+        return com.dmer.neoreaderrecords.collage.CollageRequest(settings.sourceMode, range.first, range.second, size.width, size.height, limit)
     }
 
     internal fun collageNeoBooks(context: Context, start: Long, end: Long): List<com.dmer.neoreaderrecords.collage.CollageBook> {

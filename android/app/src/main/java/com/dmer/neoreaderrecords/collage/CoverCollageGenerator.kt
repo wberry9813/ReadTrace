@@ -30,21 +30,22 @@ internal object CoverCollageGenerator {
             require(selected.books.isNotEmpty()) { "所选周期没有可确认的阅读或打开记录，未覆盖原壁纸" }
             val root = File(context.cacheDir, "cover_collage/render").apply { mkdirs() }
             directory = File(root, "${System.nanoTime()}").apply { mkdirs() }
-            val covers = mutableListOf<Prepared>()
+            val limit = CoverCollagePolicy.count(request.maxBooks)
             var cropped = 0
-            CoverTitleCropper(context).use { cropper ->
-                selected.books.forEachIndexed { index, book ->
-                    progress(index + 1, selected.books.size)
-                    val bitmap = runCatching { book.loadCover() }.onFailure { AutoRefreshLog.e(context, "Collage cover unavailable", it) }.getOrNull() ?: return@forEachIndexed
+            val prepared = CoverTitleCropper(context).use { cropper ->
+                CoverCollagePolicy.prepareNewest(selected.books, limit) { book, index ->
+                    progress(index + 1, minOf(limit, selected.books.size))
+                    val bitmap = runCatching { book.loadCover() }.onFailure { AutoRefreshLog.e(context, "Collage cover unavailable", it) }.getOrNull() ?: return@prepareNewest null
                     try {
-                        val result = if (selected.books.size == 1) CoverTitleLocator.Result(CollageBox.FULL, false) else cropper.crop(book, bitmap)
+                        val result = if (limit == 1 || selected.books.size == 1) CoverTitleLocator.Result(CollageBox.FULL, false) else cropper.crop(book, bitmap)
                         val file = File(directory, "$index.jpg")
                         FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "封面临时文件写入失败" } }
-                        covers += Prepared(file, bitmap.width, bitmap.height, result.box, result.cropped)
                         if (result.cropped) cropped++
+                        Prepared(file, bitmap.width, bitmap.height, result.box, result.cropped)
                     } finally { bitmap.recycle() }
                 }
             }
+            val covers = prepared.covers
             require(covers.isNotEmpty()) { "所选周期的${selected.books.size}本书均没有可用封面，未覆盖原壁纸" }
             require(covers.size <= request.width.toLong() * request.height / 64) { "当前分辨率无法容纳这些封面，请缩短周期" }
             val single = covers.size == 1
@@ -60,11 +61,12 @@ internal object CoverCollageGenerator {
                     try { drawTile(canvas, bitmap, if (single) CollageBox.FULL else item.crop, tile.box, paint) } finally { bitmap.recycle() }
                 }
                 val format = SimpleDateFormat("yyyy.MM.dd", Locale.US)
-                val missing = selected.books.size - covers.size
-                val summary = "封面拼贴 ${format.format(Date(request.start))}～${format.format(Date(request.end))}：纳入${covers.size}本，缺封面${missing}本，" +
+                val missing = prepared.attempted - covers.size
+                val excluded = selected.books.size - prepared.attempted
+                val summary = "封面拼贴 ${format.format(Date(request.start))}～${format.format(Date(request.end))}：纳入${covers.size}本（上限${limit}本），缺封面跳过${missing}本，按数量未取${excluded}本，" +
                     "${if (single) 0 else cropped}本标题裁剪，其余保留整封面；${request.width}×${request.height}" +
                     selected.notes.joinToString(separator = "；", prefix = if (selected.notes.isEmpty()) "" else "\n")
-                AutoRefreshLog.i(context, "Collage generated source=${request.source} books=${covers.size} missing=$missing cropped=$cropped size=${request.width}x${request.height}")
+                AutoRefreshLog.i(context, "Collage generated source=${request.source} books=${covers.size} limit=$limit candidates=${selected.books.size} attempted=${prepared.attempted} excluded=$excluded missing=$missing cropped=$cropped size=${request.width}x${request.height}")
                 return AutoWallpaperGenerator.PreviewResult(output, summary)
             } catch (error: Throwable) { output.recycle(); throw error }
         } finally {
