@@ -79,6 +79,18 @@ class KOReaderWallpaperSourceTest {
         }
     }
 
+    @Test fun allThreeStatsTemplatesWorkWithUnknownMetadataAndNoExcerptSources() {
+        prefs().edit().putString("footer_note_source", "DATA_SOURCE").putString("book_note_mode", "AUTO")
+            .putString("last_book_order_0", "原来源书目").commit()
+        for (template in listOf("RECEIPT", "EXCERPT_MENU", "READING_MENU")) {
+            prefs().edit().putString("stats_template", template).commit()
+            val result = AutoWallpaperGenerator.buildKOReaderPreviewFromPrefs(context)
+            assertTrue(result.summary, result.summary.contains("共2本，显示1本，85秒，3条"))
+            assertEquals("原来源书目", prefs().getString("last_book_order_0", ""))
+            result.bitmap.recycle()
+        }
+    }
+
     @Test fun emptyPeriodIsSuccessfulEmptyDataInsteadOfOldSourceFallback() {
         prefs().edit().putString("week_start", "2026-11-01").putString("week_end", "2026-11-28").commit()
         val result = AutoWallpaperGenerator.buildKOReaderPreviewFromPrefs(context)

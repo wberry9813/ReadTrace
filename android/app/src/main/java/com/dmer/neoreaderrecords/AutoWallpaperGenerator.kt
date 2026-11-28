@@ -206,7 +206,7 @@ object AutoWallpaperGenerator {
         } else {
             val books = report.books.take(s.topN).map { book ->
                 BookItem(null, book.title, book.authors, null, -1, progressText = "未知",
-                    durationText = formatDuration(Math.multiplyExact(book.seconds, 1000L), s.timeUnit),
+                    durationText = if (book.seconds < 60L) "${book.seconds}秒" else formatDuration(Math.multiplyExact(book.seconds, 1000L), s.timeUnit),
                     menuPriceText = menuPriceText(Math.multiplyExact(book.seconds, 1000L)))
             }
             val events = report.hourlyEvents.map { Math.multiplyExact(it.first, 1000L) to Math.multiplyExact(it.second, 1000L) }
@@ -3085,7 +3085,7 @@ object AutoWallpaperGenerator {
                 }
                 if (s0.showProgressStatus) {
                     y += s(50f)
-                    val st = WeReadBookStatusPolicy.label(b.status)
+                    val st = if (s0.sourceMode == "KOREADER") "未知" else WeReadBookStatusPolicy.label(b.status)
                     val value = b.progressText ?: formatProgress(b.progress, s0.progressMode)
                     val duration = if (s0.showBookDuration && !b.durationText.isNullOrBlank()) "  时长:${b.durationText}" else ""
                     drawFittedText(c, "进度:$value  状态:$st$duration", titleX, y, mono, (rightEdge - titleX).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.78f)
