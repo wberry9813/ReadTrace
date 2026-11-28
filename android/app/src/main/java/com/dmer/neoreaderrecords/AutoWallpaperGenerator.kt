@@ -3645,24 +3645,7 @@ object AutoWallpaperGenerator {
     }
 
     private fun resolveTypeface(context: Context, spec: String, boldDefault: Boolean): Typeface {
-        return when (spec) {
-            "SERIF_BOLD" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            "SANS" -> Typeface.create(Typeface.SANS_SERIF, if (boldDefault) Typeface.BOLD else Typeface.NORMAL)
-            "MONO" -> Typeface.create(Typeface.MONOSPACE, if (boldDefault) Typeface.BOLD else Typeface.NORMAL)
-            else -> {
-                try {
-                    if (spec.startsWith("content://")) {
-                        context.contentResolver.openFileDescriptor(Uri.parse(spec), "r")?.use { pfd ->
-                            Typeface.Builder(pfd.fileDescriptor).build()
-                        } ?: Typeface.create(Typeface.SANS_SERIF, if (boldDefault) Typeface.BOLD else Typeface.NORMAL)
-                    } else {
-                        Typeface.createFromFile(spec)
-                    }
-                } catch (_: Exception) {
-                    Typeface.create(Typeface.SANS_SERIF, if (boldDefault) Typeface.BOLD else Typeface.NORMAL)
-                }
-            }
-        }
+        return WallpaperTypefaceLoader.resolve(context, spec, boldDefault)
     }
 
     private fun resolvePeriodRange(settings: AutoSettings): Pair<Long, Long>? {

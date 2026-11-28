@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -125,6 +126,7 @@ object SafeLogStore {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun writeMediaStoreDownload(
         context: Context,
         fileName: String,
