@@ -50,6 +50,22 @@ class CoverTitleLocatorTest {
         assertTrue(result.box.left >= 0 && result.box.right <= 1 && result.box.top >= 0 && result.box.bottom <= 1)
     }
 
+    @Test fun splitWatermarkAndDomainCannotBecomeTheTitle() {
+        val result = CoverTitleLocator.find("未知漫画书名", null, 1000, 1600, listOf(
+            line("Kox", 50f, 900f, 400f, 180f), line("moe", 460f, 900f, 400f, 180f),
+            line("scan.xyz", 30f, 30f, 600f, 120f)
+        ))
+        assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), result)
+    }
+
+    @Test fun similarlyProminentUnmatchedJapaneseAuthorAndTitleFallBackToTheFullCover() {
+        val result = CoverTitleLocator.find("封面译名不同", null, 1000, 1600, listOf(
+            line("かおる花は凛とさく", 50f, 120f, 600f, 100f, 1),
+            line("三香見サカ", 500f, 1200f, 260f, 80f, 1)
+        ))
+        assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), result)
+    }
+
     @Test fun unreadableCoverFallsBackWithoutInventingTextOrCoordinates() {
         assertEquals(CoverTitleLocator.Result(CollageBox.FULL, false), CoverTitleLocator.find("未知艺术字", null, 200, 300, emptyList()))
     }

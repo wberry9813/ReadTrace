@@ -13,6 +13,7 @@ internal object CoverTitleLocator {
     private data class Node(val raw: String, val text: String, val box: CollageBox, val glyph: Float, val model: Int)
     private data class Candidate(val nodes: List<Node>, val box: CollageBox, val glyph: Float, val coverage: Float, val score: Double, val foreign: Boolean)
     private val excluded = listOf("collector", "edition", "isbn", "shonenmagazine", "koxmoe", "kmoexyz", "起点中文网", "起点读书", "全球销量", "全球銷量", "出版社", "publisher", "copyright", "volume", "中文出版", "正式授權", "正式授权", "繁體中文", "繁体中文")
+    private val domain = Regex("(?i)(?:https?://|www\\.|[a-z0-9-]+\\s*\\.\\s*(?:com|net|org|cn|xyz|moe|io|cc)\\b)")
     private fun normalize(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
     private fun kana(text: String) = text.count { it in '\u3040'..'\u30ff' } >= 2
     private fun latin(text: String) = text.count { it in 'a'..'z' }.toFloat() / text.length.coerceAtLeast(1) > .6f
@@ -45,7 +46,7 @@ internal object CoverTitleLocator {
                 val node = Node(line.text, text, line.box, glyph, line.model)
                 if (text.length >= 6 && ("collector" in text || "edition" in text)) editions += node
                 if (text.all(Char::isDigit) && text.length <= 3 && text != key) return@mapNotNull null
-                if (excluded.any { it in text }) return@mapNotNull null
+                if (excluded.any { it in text } || domain.containsMatchIn(line.text) || Regex("^(?:kox|kmoe)[a-z]{0,6}$").matches(text)) return@mapNotNull null
                 if (line.box.top > height * .8 && Regex("(?:kox|kmoe|koxpage|kos).*").matches(text)) return@mapNotNull null
                 val cov = coverage(key, text)
                 if (text.last() in listOf('著', '編', '编') && cov < .6) return@mapNotNull null
@@ -92,6 +93,14 @@ internal object CoverTitleLocator {
             }
         }
         val best = safe.maxByOrNull { it.score } ?: return Result(CollageBox.FULL, false)
+        if (best.coverage < .55f && safe.any { other ->
+                val intersection = overlap(best.box, other.box, false) * overlap(best.box, other.box, true)
+                val verticalContinuation = best.box.height > best.box.width * 2.5 && other.box.height > other.box.width * 2.5 &&
+                    overlap(best.box, other.box, false) / minOf(best.box.width, other.box.width).coerceAtLeast(1f) >= .55 &&
+                    gap(best.box, other.box, true) <= maxOf(best.glyph, other.glyph) * 1.4
+                other.coverage < .55f && best.score - other.score < .8 && other.glyph / best.glyph in .7f..1.4f &&
+                    intersection / minOf(best.box.area, other.box.area).coerceAtLeast(1f) < .1 && !verticalContinuation
+            }) return Result(CollageBox.FULL, false)
         var box = best.box
         val glyph = best.glyph
         candidates.filter { other ->
