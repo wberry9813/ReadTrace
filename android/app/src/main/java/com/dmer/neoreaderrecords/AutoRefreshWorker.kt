@@ -89,6 +89,9 @@ object AutoRefreshRunner {
         val wallpaperMode = prefs.getString("wallpaper_mode", "STATS") ?: "STATS"
         val sourceMode = prefs.getString("source_mode", "DURATION") ?: "DURATION"
         AutoRefreshLog.i(context, "$runner config sourceMode=$sourceMode wallpaperMode=$wallpaperMode")
+        if (wallpaperMode == com.dmer.neoreaderrecords.collage.COVER_COLLAGE_MODE) {
+            return com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.run(context, reason, runner, isStopped)
+        }
         if (sourceMode == com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.MODE) {
             return com.dmer.neoreaderrecords.koreader.KOReaderAutoRefresh.run(context, reason, runner, isStopped)
         }

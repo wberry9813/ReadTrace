@@ -12,21 +12,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [24, 33])
 class CoverCollageRuntimeTest {
-    @Test fun collageSkipsAllBackgroundSourcesWithoutChangingTheStoredAutoPreferenceOrSuccessClocks() {
+    @Test fun disabledAutoStillSkipsAllSourcesAndEnabledCollageUsesItsOwnRunner() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
         for (source in listOf("DURATION", "WEREAD", "MIXED", "KOREADER")) {
-            prefs.edit().clear().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, true)
+            prefs.edit().clear().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false)
                 .putString("wallpaper_mode", COVER_COLLAGE_MODE).putString("source_mode", source)
                 .putLong(AutoRefreshConfig.KEY_LAST_TRIGGER_MS, 123).putLong("koreader_auto_last_success_ms", 456).commit()
             assertFalse(AutoRefreshConfig.isEnabled(context))
             assertEquals(AutoRefreshRunner.Outcome.SUCCESS, AutoRefreshRunner.run(context, "screen_off", "test"))
-            assertTrue(prefs.getBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false))
-            assertEquals(123L, prefs.getLong(AutoRefreshConfig.KEY_LAST_TRIGGER_MS, 0))
-            assertEquals(456L, prefs.getLong("koreader_auto_last_success_ms", 0))
-            prefs.edit().putString("wallpaper_mode", "STATS").commit()
+            prefs.edit().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, true).putString(AutoRefreshConfig.KEY_AUTO_MODE,AutoRefreshConfig.MODE_DAILY).commit()
             assertTrue(AutoRefreshConfig.isEnabled(context))
+            assertEquals(AutoRefreshRunner.Outcome.SUCCESS,AutoRefreshRunner.run(context,"screen_off","test"))
+            assertEquals(123L,prefs.getLong(AutoRefreshConfig.KEY_LAST_TRIGGER_MS,0))
+            assertEquals(456L,prefs.getLong("koreader_auto_last_success_ms",0))
+            assertFalse(prefs.contains("reading_store_last_sync_attempt_ms"))
         }
+        prefs.edit().putString("source_mode","DURATION").putString("period_mode","LAST_30_DAYS")
+            .putBoolean(AutoRefreshConfig.KEY_READING_DATA_STORE_ENABLED,true).commit()
+        assertEquals(AutoRefreshRunner.Outcome.SUCCESS,AutoRefreshRunner.run(context,"daily_alarm","test"))
+        assertEquals("failed",prefs.getString(CoverCollageAutoRefresh.LAST_STATUS,""))
+        assertFalse(prefs.contains("reading_store_last_sync_attempt_ms"))
+        assertEquals(456L,prefs.getLong("koreader_auto_last_success_ms",0))
     }
     @Test fun collageCountIsIndependentOfStatisticsTopNAndSurvivesTypeChanges() {
         val context = RuntimeEnvironment.getApplication()

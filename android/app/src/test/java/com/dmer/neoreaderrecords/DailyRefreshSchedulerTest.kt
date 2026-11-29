@@ -61,6 +61,16 @@ class DailyRefreshSchedulerTest {
         }
     }
 
+    @Test fun collageReusesTheExistingDailyAlarmForEverySourceWithoutChangingItsCount() {
+        prefs().edit().putString("wallpaper_mode","COLLAGE").putInt("cover_collage_count",12).commit()
+        for(value in listOf("DURATION","PATH_SESSION","METADATA_ACCESS","WEREAD","MIXED","KOREADER")) {
+            source(value); AutoRefreshScheduler.reschedule(context)
+            assertEquals(1,alarms().size)
+            assertEquals(if(value=="KOREADER") KOReaderDailyAlarmReceiver::class.java.name else AutoRefreshAlarmReceiver::class.java.name, intent().component?.className)
+            assertEquals(12,prefs().getInt("cover_collage_count",0));clocksUnchanged()
+        }
+    }
+
     @Test fun missingExactCapabilityCancelsPlanAndNeverFallsBackToInexactRepeating() {
         DailyRefreshScheduler.reschedule(context, now)
         ShadowAlarmManager.setCanScheduleExactAlarms(false)

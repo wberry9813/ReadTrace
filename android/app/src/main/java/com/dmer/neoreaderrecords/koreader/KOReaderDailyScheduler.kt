@@ -105,7 +105,7 @@ class KOReaderDailyAlarmReceiver : BroadcastReceiver() {
 }
 
 class KOReaderDailyWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result = when (KOReaderAutoRefresh.run(applicationContext, "daily_alarm", "KOReaderDailyWorker", { isStopped })) {
+    override fun doWork(): Result = when (AutoRefreshRunner.run(applicationContext, "daily_alarm", "KOReaderDailyWorker", { isStopped })) {
         AutoRefreshRunner.Outcome.SUCCESS -> Result.success()
         AutoRefreshRunner.Outcome.RETRY -> Result.retry()
     }

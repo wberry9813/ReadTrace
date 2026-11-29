@@ -264,7 +264,8 @@ object AutoWallpaperGenerator {
     )
 
     fun generateAndSave(context: Context, reason: String): Boolean {
-        if (readSettings(context).wallpaperMode == "COLLAGE") return true
+        if (readSettings(context).wallpaperMode == "COLLAGE") return com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.run(
+            context, reason, "Generator") == AutoRefreshRunner.Outcome.SUCCESS
         AutoRefreshLog.i(context, "Generator start reason=$reason")
         return runCatching {
             val built = buildPreviewInternal(context, "A", true) ?: return false
@@ -278,7 +279,8 @@ object AutoWallpaperGenerator {
     }
 
     fun generateAndSaveWeRead(context: Context, reason: String): Boolean {
-        if (readSettings(context).wallpaperMode == "COLLAGE") return true
+        if (readSettings(context).wallpaperMode == "COLLAGE") return com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.run(
+            context, reason, "Generator") == AutoRefreshRunner.Outcome.SUCCESS
         AutoRefreshLog.i(context, "WeRead auto generator start reason=$reason")
         return runCatching {
             val s = readSettings(context)
@@ -300,7 +302,8 @@ object AutoWallpaperGenerator {
     }
 
     fun generateAndSaveMixed(context: Context, reason: String): Boolean {
-        if (readSettings(context).wallpaperMode == "COLLAGE") return true
+        if (readSettings(context).wallpaperMode == "COLLAGE") return com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.run(
+            context, reason, "Generator") == AutoRefreshRunner.Outcome.SUCCESS
         AutoRefreshLog.i(context, "Mixed auto generator start reason=$reason")
         return runCatching {
             val settings = readSettings(context)

@@ -1497,7 +1497,6 @@ class MainActivity : ComponentActivity() {
         val barcodeGapSegment = bindSegmented("条码留白密度", barcodeGapGroup, barcodeGapOptions, isVertical = false)
 
         val collageDetailsEnd = root.childCount
-        val collageAutoStart = root.childCount
         addSectionTitle("自动刷新", "默认自动模式，可切换定时或熄屏触发")
         val autoToggleRow = bindToggle("启用自动刷新与自动覆盖保存", autoRefreshCheck)
         addHint("说明：开启后 App 会按自动模式覆盖保存同一张壁纸图片。")
@@ -1530,9 +1529,8 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { BackgroundExecutionDiagnostics.show(this@MainActivity) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
-        val collageAutoEnd = root.childCount
-        val collageHiddenViews = ((collageDetailsStart until collageDetailsEnd) + (collageAutoStart until collageAutoEnd)).map(root::getChildAt)
-        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制，仅手动生成。")
+        val collageHiddenViews = (collageDetailsStart until collageDetailsEnd).map(root::getChildAt)
+        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可在“自动刷新”中设置触发方式。")
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
@@ -1987,7 +1985,7 @@ class MainActivity : ComponentActivity() {
         saveAndApplyAutoRefreshSettings()
         if (settings.wallpaperMode == "COLLAGE") {
             statusText.text = "封面拼贴参数已保存，请点击“刷新预览”或“生成壁纸”。"
-            changeStateText.text = "状态: 封面拼贴仅手动生成｜尺寸: ${wallpaperSizeDisplayText(settings)}"
+            changeStateText.text = "状态: 封面拼贴参数已保存｜尺寸: ${wallpaperSizeDisplayText(settings)}"
             refreshPreview()
             return
         }
@@ -2130,6 +2128,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateAutoRefreshHint() {
+        if (::wallpaperModeGroup.isInitialized && wallpaperModeGroup.checkedRadioButtonId == 1205) {
+            autoModeHintText.text = com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.hint(this)
+            return
+        }
         if (::sourceGroup.isInitialized && sourceGroup.checkedRadioButtonId == 1006) {
             autoModeHintText.text = if (autoRefreshCheck.isChecked) "KOReader：熄屏等落盘后读取，亮屏/解锁补读；每日使用独立定时，需系统允许后台与定时，是否安排请看下方状态。相同数据不重复保存，失败保留旧图。" else "KOReader自动刷新已关闭，可手动刷新。"
             return
@@ -2145,6 +2147,10 @@ class MainActivity : ComponentActivity() {
     private fun updateAutoRuntimeState() {
         if (!::autoStateText.isInitialized) return
         val p = getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        if (p.getString("wallpaper_mode", "") == "COLLAGE") {
+            autoStateText.text = com.dmer.neoreaderrecords.collage.CoverCollageAutoRefresh.runtimeText(this)
+            return
+        }
         if (p.getString("source_mode", "") == "KOREADER") {
             autoStateText.text = com.dmer.neoreaderrecords.koreader.KOReaderAutoRefresh.runtimeText(this)
             return
