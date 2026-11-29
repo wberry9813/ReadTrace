@@ -458,3 +458,5 @@ KOReader 自动刷新复用现有开关，使用独立读取流程和成功时�
 作者误裁修复与同批12/20本真机原图验证见 [专项记录](docs/cover-collage-author-fix-validation.md)。
 
 拼贴已接入原自动刷新开关、每日时间和熄屏间隔；全来源后台读取、真实熄屏、系统每日定时与压缩包验证见 [自动刷新专项记录](docs/cover-collage-auto-refresh-validation.md)。
+
+Leaf5锁屏仍显示旧月历的问题及固定文件保存修复，见[锁屏专项验证](docs/cover-collage-lockscreen-path-validation.md)。

@@ -90,7 +90,8 @@ internal class CoverCollageAutoRefreshEngine(
     private val p = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
     private fun enabled() = AutoRefreshConfig.isEnabled(context) && p.getString("wallpaper_mode", "") == COVER_COLLAGE_MODE
     private fun hash(path: String, uri: String, current: () -> Boolean): String? = runCatching {
-        val input = if (uri.isNotBlank()) context.contentResolver.openInputStream(Uri.parse(uri)) else File(path).takeIf { it.isFile }?.inputStream()
+        val input = if (DeviceCompatibilityPolicy.wallpaperMustMatchPublicPath(path)) File(path).takeIf { it.isFile }?.inputStream()
+            else if (uri.isNotBlank()) context.contentResolver.openInputStream(Uri.parse(uri)) else File(path).takeIf { it.isFile }?.inputStream()
         input?.use { stream ->
             val digest = MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(65536); var total = 0L
             while (true) {
@@ -165,7 +166,7 @@ internal class CoverCollageAutoRefreshEngine(
                         .putString(CoverCollageAutoRefresh.LAST_URI, saved.contentUri.orEmpty()).putString(CoverCollageAutoRefresh.LAST_HASH, outputHash)
                         .putString(CoverCollageAutoRefresh.LAST_SUMMARY, preview.summary).putString(CoverCollageAutoRefresh.LAST_STATUS, if (saved.fallback) "saved_with_warning" else "saved")
                         .putString(CoverCollageAutoRefresh.LAST_ERROR, if (saved.fallback) saved.detail.take(400) else "").apply()
-                    AutoRefreshLog.i(context, "$runner collage auto saved source=$source reason=$reason count=${captured.maxBooks} fallback=${saved.fallback}")
+                    AutoRefreshLog.i(context, "$runner collage auto saved source=$source reason=$reason count=${captured.maxBooks} fallback=${saved.fallback} path=${saved.path} uri=${saved.contentUri.orEmpty()}")
                     return AutoRefreshRunner.Outcome.SUCCESS
                 } catch (error: Exception) {
                     if (!current() || error is CancellationException || error is InterruptedException) {
