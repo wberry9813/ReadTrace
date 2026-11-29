@@ -1530,7 +1530,7 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
         val collageHiddenViews = (collageDetailsStart until collageDetailsEnd).map(root::getChildAt)
-        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可使用下方的自动刷新设置。")
+        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可在“自动刷新”中设置触发方式。")
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
