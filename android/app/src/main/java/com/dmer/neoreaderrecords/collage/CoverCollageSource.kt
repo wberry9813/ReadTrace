@@ -14,11 +14,12 @@ import java.util.Locale
 
 /** Read-only book selection. No new APIs, monthly ranking guesses, daily caps or history backfill. */
 internal object CoverCollageSource {
-    data class Selection(val books: List<CollageBook>, val notes: List<String>)
+    data class Selection(val books: List<CollageBook>, val notes: List<String>, val readyForAuto: Boolean = true)
 
     fun read(context: Context, request: CollageRequest): Selection {
         val books = mutableListOf<CollageBook>()
         val notes = mutableListOf<String>()
+        var readyForAuto = true
         fun neo() {
             books += AutoWallpaperGenerator.collageNeoBooks(context, request.start, request.end)
             daily(context, "NEO", request).filter { it.bookKey.startsWith("/") }.forEach { record ->
@@ -47,6 +48,7 @@ internal object CoverCollageSource {
                 }
             }
             if (shelf?.ok != true) {
+                readyForAuto = key.isBlank() && request.source == "MIXED"
                 if (records.isEmpty() && request.source == "WEREAD") error(if (key.isBlank()) "请先填写微信读书 API Key；当前没有可用缓存" else "微信书架读取失败，当前没有可用缓存")
                 notes += if (key.isBlank()) "微信未配置，仅使用已有记录" else "微信联网失败，仅使用已有记录"
             } else notes += "微信按书架最近阅读时间和已有日记录取书，不以月排行猜测周期"
@@ -71,7 +73,7 @@ internal object CoverCollageSource {
             }
             else -> neo()
         }
-        return Selection(CoverCollagePolicy.deduplicate(books), notes.distinct())
+        return Selection(CoverCollagePolicy.deduplicate(books), notes.distinct(), readyForAuto)
     }
 
     private fun daily(context: Context, source: String, request: CollageRequest): List<ReadingDataStore.DailyBookRecord> {

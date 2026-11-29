@@ -11,6 +11,9 @@ import com.dmer.neoreaderrecords.AutoRefreshLog
 import com.dmer.neoreaderrecords.AutoWallpaperGenerator
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -23,17 +26,28 @@ internal object CoverCollageGenerator {
     private data class Prepared(val file: File, val width: Int, val height: Int, val crop: CollageBox, val cropped: Boolean)
 
     fun build(context: Context, request: CollageRequest, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult =
-        buildInternal(context, request, { CoverCollageSource.read(context, request) }, progress)
+        requireNotNull(buildInternal(context, request, { CoverCollageSource.read(context, request) }, progress))
 
     /** Replay a fixed real-cover selection through exactly the same OCR, staging and rendering path. */
     fun buildFromSelection(context: Context, request: CollageRequest, selection: CoverCollageSource.Selection, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult =
-        buildInternal(context, request, { selection }, progress)
+        requireNotNull(buildInternal(context, request, { selection }, progress))
 
-    private fun buildInternal(context: Context, request: CollageRequest, read: () -> CoverCollageSource.Selection, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult {
-        check(running.compareAndSet(false, true)) { "封面拼贴正在生成，请稍候" }
+    fun buildAuto(context: Context, request: CollageRequest, shouldRender: (String) -> Boolean, current: () -> Boolean): AutoWallpaperGenerator.PreviewResult? =
+        buildInternal(context, request, {
+            CoverCollageSource.read(context, request).also {
+                if (!it.readyForAuto) throw IOException("微信数据未成功读取，自动拼贴保留原壁纸")
+            }
+        }, { _, _ -> }, shouldRender, current)
+
+    private fun buildInternal(context: Context, request: CollageRequest, read: () -> CoverCollageSource.Selection, progress: (Int, Int) -> Unit,
+        shouldRender: (String) -> Boolean = { true }, current: () -> Boolean = { true }): AutoWallpaperGenerator.PreviewResult? {
+        if (!running.compareAndSet(false, true)) throw CoverCollageBusyException()
+        fun checkCurrent() { if (!current() || Thread.currentThread().isInterrupted) throw CancellationException("拼贴任务已取消或参数已变化") }
         var directory: File? = null
         try {
+            checkCurrent()
             val selected = read()
+            checkCurrent()
             require(selected.books.isNotEmpty()) { "所选周期没有可确认的阅读或打开记录，未覆盖原壁纸" }
             val root = File(context.cacheDir, "cover_collage/render").apply { mkdirs() }
             directory = File(root, "${System.nanoTime()}").apply { mkdirs() }
@@ -41,10 +55,12 @@ internal object CoverCollageGenerator {
             var cropped = 0
             val prepared = CoverTitleCropper(context).use { cropper ->
                 CoverCollagePolicy.prepareNewest(selected.books, limit) { book, index ->
+                    checkCurrent()
                     progress(index + 1, minOf(limit, selected.books.size))
                     val bitmap = runCatching { book.loadCover() }.onFailure { AutoRefreshLog.e(context, "Collage cover unavailable", it) }.getOrNull() ?: return@prepareNewest null
                     try {
                         val result = if (limit == 1 || selected.books.size == 1) CoverTitleLocator.Result(CollageBox.FULL, false) else cropper.crop(book, bitmap)
+                        checkCurrent()
                         val file = File(directory, "$index.jpg")
                         FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "封面临时文件写入失败" } }
                         if (result.cropped) cropped++
@@ -55,6 +71,20 @@ internal object CoverCollageGenerator {
             val covers = prepared.covers
             require(covers.isNotEmpty()) { "所选周期的${selected.books.size}本书均没有可用封面，未覆盖原壁纸" }
             require(covers.size <= request.width.toLong() * request.height / 64) { "当前分辨率无法容纳这些封面，请缩短周期" }
+            checkCurrent()
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update("collage-render-v1|${request.width}|${request.height}|$limit|".toByteArray())
+            covers.forEach { item ->
+                checkCurrent()
+                digest.update("${item.width}|${item.height}|${if (covers.size == 1) CollageBox.FULL else item.crop}|".toByteArray())
+                item.file.inputStream().use { stream ->
+                    val buffer = ByteArray(65536)
+                    while (true) { val count = stream.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+                }
+            }
+            val signature = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!shouldRender(signature)) return null
+            checkCurrent()
             val single = covers.size == 1
             val ratios = covers.map { if (single) it.width.toFloat() / it.height else it.width * it.crop.width / (it.height * it.crop.height) }
             val tiles = CoverCollageLayout.arrange(ratios, request.width, request.height)
@@ -63,6 +93,7 @@ internal object CoverCollageGenerator {
                 val canvas = Canvas(output).apply { drawColor(Color.WHITE) }
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG)
                 tiles.forEach { tile ->
+                    checkCurrent()
                     val item = covers[tile.index]
                     val bitmap = requireNotNull(CoverCollageBitmaps.decodeFile(item.file.path)) { "封面临时文件不可读" }
                     try { drawTile(canvas, bitmap, if (single) CollageBox.FULL else item.crop, tile.box, paint) } finally { bitmap.recycle() }
@@ -74,7 +105,8 @@ internal object CoverCollageGenerator {
                     "${if (single) 0 else cropped}本标题裁剪，其余保留整封面；${request.width}×${request.height}" +
                     selected.notes.joinToString(separator = "；", prefix = if (selected.notes.isEmpty()) "" else "\n")
                 AutoRefreshLog.i(context, "Collage generated source=${request.source} books=${covers.size} limit=$limit candidates=${selected.books.size} attempted=${prepared.attempted} excluded=$excluded missing=$missing cropped=$cropped size=${request.width}x${request.height}")
-                return AutoWallpaperGenerator.PreviewResult(output, summary)
+                checkCurrent()
+                return AutoWallpaperGenerator.PreviewResult(output, summary, signature)
             } catch (error: Throwable) { output.recycle(); throw error }
         } finally {
             directory?.deleteRecursively()
@@ -105,3 +137,5 @@ internal object CoverCollageGenerator {
         if (src.width() > 0 && src.height() > 0) canvas.drawBitmap(bitmap, src, dst, paint)
     }
 }
+
+internal class CoverCollageBusyException : IllegalStateException("封面拼贴正在生成，请稍候")
