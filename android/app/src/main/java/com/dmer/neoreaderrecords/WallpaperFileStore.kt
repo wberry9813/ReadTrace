@@ -7,9 +7,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.AtomicFile
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 
 object WallpaperFileStore {
     private const val FILE_NAME = "neoreader_wallpaper.png"
@@ -38,12 +43,19 @@ object WallpaperFileStore {
                 errors += "CustomTree ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}"
             }
         }
+        val preferPublic = DeviceCompatibilityPolicy.wallpaperPrefersDirectPublicSave()
+        if (preferPublic) {
+            runCatching { return withDevicePipeline(context, bitmap, saveToPublicPictures(context, bitmap), reason) }
+                .onFailure { errors += "FixedPublic ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { return withDevicePipeline(context, bitmap, saveWithMediaStore(context, bitmap), reason) }
                 .onFailure { errors += "MediaStore ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
         }
-        runCatching { return withDevicePipeline(context, bitmap, saveToPublicPictures(context, bitmap), reason) }
-            .onFailure { errors += "PublicPictures ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+        if (!preferPublic) {
+            runCatching { return withDevicePipeline(context, bitmap, saveToPublicPictures(context, bitmap), reason) }
+                .onFailure { errors += "PublicPictures ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+        }
         runCatching { return withDevicePipeline(context, bitmap, saveToAppPictures(context, bitmap, errors.joinToString("；")), reason) }
             .onFailure { errors += "AppPictures ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
         return SaveResult(
@@ -120,8 +132,8 @@ object WallpaperFileStore {
         val resolver = context.contentResolver
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val relativePath = "${Environment.DIRECTORY_PICTURES}/$DIR_NAME/"
-        val uri = findExistingMediaUri(context, collection, relativePath)
-            ?: resolver.insert(collection, ContentValues().apply {
+        val existing = findExistingMediaUri(context, collection, relativePath)
+        val uri = existing ?: resolver.insert(collection, ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, FILE_NAME)
                 put(MediaStore.Images.Media.MIME_TYPE, MIME_TYPE)
                 put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
@@ -129,8 +141,24 @@ object WallpaperFileStore {
             })
             ?: error("insert returned null")
 
+        if (existing == null) {
+            // Scoped storage can hide another owner's fixed file and silently insert "(1)".
+            // Such a URI must not be reported as the lock screen's fixed output path.
+            try {
+                resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.RELATIVE_PATH),
+                    null, null, null)?.use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0) == FILE_NAME &&
+                        cursor.getString(1)?.trimEnd('/') == relativePath.trimEnd('/')) {
+                        "系统为壁纸创建了重名副本，未更新固定壁纸文件"
+                    }
+                } ?: throw IOException("无法核验系统壁纸保存路径")
+            } catch (error: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            }
+        }
         try {
-            resolver.openOutputStream(uri, "w")?.use { out ->
+            resolver.openOutputStream(uri, "rwt")?.use { out ->
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) error("bitmap compress failed")
             } ?: error("openOutputStream returned null")
             resolver.update(uri, ContentValues().apply {
@@ -163,13 +191,32 @@ object WallpaperFileStore {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), DIR_NAME)
         if (!dir.exists() && !dir.mkdirs()) error("mkdirs failed: ${dir.absolutePath}")
         val file = File(dir, FILE_NAME)
-        FileOutputStream(file).use { out ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) error("bitmap compress failed")
-        }
+        writeAtomically(file) { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
         scan(context, file.absolutePath)
         val mirrorDetail = mirrorToAppPictures(context, bitmap)
         val detail = listOf("saved=public", mirrorDetail).filterNotNull().joinToString("；")
         return SaveResult(ok = true, path = file.absolutePath, detail = detail, contentUri = fileProviderUri(context, file))
+    }
+
+    /** Keep the previous lock-screen image if encoding fails, then verify the committed file. */
+    internal fun writeAtomically(file: File, write: (OutputStream) -> Boolean) {
+        val atomic = AtomicFile(file)
+        val output = atomic.startWrite()
+        val expected = MessageDigest.getInstance("SHA-256")
+        try {
+            check(write(DigestOutputStream(output, expected))) { "bitmap compress failed" }
+            atomic.finishWrite(output)
+        } catch (error: Throwable) {
+            atomic.failWrite(output)
+            throw error
+        }
+        // AtomicFile can log a failed rename without throwing. Do not report the old file as saved.
+        val actual = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) { val n = input.read(buffer); if (n < 0) break; actual.update(buffer, 0, n) }
+        }
+        check(MessageDigest.isEqual(expected.digest(), actual.digest())) { "固定壁纸文件未成功更新" }
     }
 
     private fun saveToAppPictures(context: Context, bitmap: Bitmap, priorErrors: String): SaveResult {

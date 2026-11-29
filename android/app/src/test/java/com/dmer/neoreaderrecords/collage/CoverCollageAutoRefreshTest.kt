@@ -71,6 +71,24 @@ class CoverCollageAutoRefreshTest {
         engine().run("screen_off", "test"); assertEquals(2, saves)
         output.delete(); engine().run("user_present_prewarm", "test"); assertEquals(3, saves)
     }
+    @Test fun booxRebuildsAnOldCalendarEvenIfAnOldSuffixedMediaUriStillHasTheCollage() {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("ONYX")
+        output = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+            "NeoReader/neoreader_wallpaper.png").apply { parentFile!!.mkdirs(); writeText("calendar") }
+        engine().run("screen_off", "test")
+        val collageBytes = output.readBytes()
+        val stale = android.net.Uri.parse("content://stale-collage/old-copy")
+        org.robolectric.Shadows.shadowOf(context.contentResolver).registerInputStreamSupplier(stale) {
+            java.io.ByteArrayInputStream(collageBytes)
+        }
+        prefs().edit().putString(CoverCollageAutoRefresh.LAST_URI, stale.toString()).commit()
+        output.writeText("old-calendar")
+        time += 1000; engine().run("user_present_prewarm", "test")
+        assertEquals(2, saves); assertTrue(output.readText().startsWith("data-1:collage_auto_"))
+        time += 1000; engine().run("screen_on_prewarm", "test"); assertEquals(2, saves)
+        output.delete(); engine().run("screen_off", "test"); assertEquals(3, saves)
+    }
+
     @Test fun changedCountReachesTheBackgroundRequestAndRefreshesOnWake() {
         engine().run("screen_off", "test"); prefs().edit().putInt(CoverCollagePolicy.COUNT_PREF, 12).commit()
         signature = "twelve-covers"; time += 1000; engine().run("user_present_prewarm", "test")

@@ -9,6 +9,13 @@ object DeviceCompatibilityPolicy {
         return DevicePlatform.isBooxDevice()
     }
 
+    /** BOOX lock screens follow this fixed file, not a MediaStore collision suffix. */
+    fun wallpaperPrefersDirectPublicSave(): Boolean = DevicePlatform.isBooxDevice()
+
+    fun wallpaperMustMatchPublicPath(path: String): Boolean = wallpaperPrefersDirectPublicSave() &&
+        File(path).absolutePath == File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+            "NeoReader/neoreader_wallpaper.png").absolutePath
+
     fun exportPrefersDirectPublicDownload(): Boolean {
         return DevicePlatform.isBooxDevice()
     }
