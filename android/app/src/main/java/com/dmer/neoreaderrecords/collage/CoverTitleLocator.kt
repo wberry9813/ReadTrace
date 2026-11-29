@@ -13,14 +13,28 @@ internal object CoverTitleLocator {
     private data class Node(val raw: String, val text: String, val box: CollageBox, val glyph: Float, val model: Int)
     private data class Candidate(val nodes: List<Node>, val box: CollageBox, val glyph: Float, val coverage: Float, val score: Double, val foreign: Boolean)
     private val excluded = listOf("collector", "edition", "isbn", "shonenmagazine", "koxmoe", "kmoexyz", "起点中文网", "起点读书", "全球销量", "全球銷量", "出版社", "publisher", "copyright", "volume", "中文出版", "正式授權", "正式授权", "繁體中文", "繁体中文")
-    private val domain = Regex("(?i)(?:https?://|www\\.|[a-z0-9-]+\\s*\\.\\s*(?:com|net|org|cn|xyz|moe|io|cc)\\b)")
+    private val domain = Regex("""(?i)(?:https?://|www\.|[a-z0-9-]+\s*\.\s*(?:com|net|org|cn|xyz|moe|io|cc)\b)""")
     private fun normalize(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    private fun authorNames(author: String?, key: String): List<String> = Normalizer.normalize(author.orEmpty(), Normalizer.Form.NFKC)
+        .replace(Regex("""[\[\]【】（）()]"""), "/")
+        .split(Regex("[,，、;；/]"))
+        .map(::normalize).filter { it.length >= 2 && it !in key }.distinct()
+    private fun foldName(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
+        .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+        .map { if (it in '\u30a1'..'\u30f6') (it.code - 0x60).toChar() else it }.joinToString("")
     private fun authorMatches(author: String, text: String): Boolean {
-        if (author in text || text in author) return true
-        // Metadata may use kana while the cover uses romaji, with one Han variant in OCR.
+        val name = foldName(author)
+        val recognized = foldName(text)
+        if (recognized.length >= 2 && (name in recognized || recognized in name)) return true
+        // A Han name may be followed by kana in metadata and romaji on the cover.
         val authorHan = author.filter { it in '\u3400'..'\u9fff' }
         val textHan = text.filter { it in '\u3400'..'\u9fff' }
-        return authorHan.length >= 3 && textHan.length in 2..(authorHan.length + 1) && textHan.startsWith(authorHan.take(2))
+        if (authorHan.length >= 3 && textHan.length in 2..(authorHan.length + 1) &&
+            (textHan.startsWith(authorHan.take(2)) || (textHan.length == 2 && textHan in authorHan))) return true
+        // Real OCR drops leading characters and confuses voiced kana; require substantial overlap on both sides.
+        if (name.length !in 3..80 || recognized.length !in 3..80 || kotlin.math.abs(name.length - recognized.length) > 3) return false
+        val shared = lcs(name, recognized)
+        return shared >= 3 && shared.toFloat() / recognized.length >= .75f && shared.toFloat() / name.length >= .6f
     }
     private fun kana(text: String) = text.count { it in '\u3040'..'\u30ff' } >= 2
     private fun latin(text: String) = text.count { it in 'a'..'z' }.toFloat() / text.length.coerceAtLeast(1) > .6f
@@ -40,8 +54,12 @@ internal object CoverTitleLocator {
 
     fun find(title: String, author: String?, width: Int, height: Int, input: List<Line>): Result {
         require(width > 0 && height > 0)
-        val key = normalize(title.replace(Regex("^【[^】]*】"), "").split(Regex("[_：:（(【]|\\s[-－]\\s")).first())
-        val authors = author.orEmpty().split(Regex("[,，、;；/]")).map(::normalize).filter { it.length >= 2 && it !in key }
+        val key = normalize(title.replace(Regex("^【[^】]*】"), "").split(Regex("""[_：:（(【]|\s[-－]\s""")).first())
+        val authors = authorNames(author, key)
+        val authorRegions = input.filter { line ->
+            val text = normalize(line.text)
+            text.length in 2..200 && line.box.width > 0 && line.box.height > 0 && coverage(key, text) < .5f && authors.any { authorMatches(it, text) }
+        }.map { it.box }
         val candidates = mutableListOf<Candidate>()
         val all = mutableListOf<Node>()
         val editions = mutableListOf<Node>()
@@ -58,7 +76,9 @@ internal object CoverTitleLocator {
                 val cov = coverage(key, text)
                 if (text.last() in listOf('著', '編', '编') && cov < .6) return@mapNotNull null
                 if (listOf("原作", "漫画", "漫畫", "编著", "編著", "著者", "作者").any(text::startsWith)) return@mapNotNull null
-                if (authors.any { authorMatches(it, text) } && cov < .5) return@mapNotNull null
+                if (cov < .5 && (authors.any { authorMatches(it, text) } || authorRegions.any { region ->
+                        overlap(line.box, region, false) * overlap(line.box, region, true) / line.box.area.coerceAtLeast(1f) >= .55f
+                    })) return@mapNotNull null
                 if ('《' in line.text && '》' in line.text && line.box.top > height * .72) return@mapNotNull null
                 if (text.length == 1 && !(text in key && glyph / maxOf(width, height) > .045)) return@mapNotNull null
                 node
