@@ -22,11 +22,18 @@ internal object CoverCollageGenerator {
     private val running = AtomicBoolean(false)
     private data class Prepared(val file: File, val width: Int, val height: Int, val crop: CollageBox, val cropped: Boolean)
 
-    fun build(context: Context, request: CollageRequest, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult {
+    fun build(context: Context, request: CollageRequest, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult =
+        buildInternal(context, request, { CoverCollageSource.read(context, request) }, progress)
+
+    /** Replay a fixed real-cover selection through exactly the same OCR, staging and rendering path. */
+    fun buildFromSelection(context: Context, request: CollageRequest, selection: CoverCollageSource.Selection, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult =
+        buildInternal(context, request, { selection }, progress)
+
+    private fun buildInternal(context: Context, request: CollageRequest, read: () -> CoverCollageSource.Selection, progress: (Int, Int) -> Unit): AutoWallpaperGenerator.PreviewResult {
         check(running.compareAndSet(false, true)) { "封面拼贴正在生成，请稍候" }
         var directory: File? = null
         try {
-            val selected = CoverCollageSource.read(context, request)
+            val selected = read()
             require(selected.books.isNotEmpty()) { "所选周期没有可确认的阅读或打开记录，未覆盖原壁纸" }
             val root = File(context.cacheDir, "cover_collage/render").apply { mkdirs() }
             directory = File(root, "${System.nanoTime()}").apply { mkdirs() }

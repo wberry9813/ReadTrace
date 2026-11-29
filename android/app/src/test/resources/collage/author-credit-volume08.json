@@ -1,0 +1,341 @@
+{
+  "title": "薰香花朵凜然綻放 - 卷08",
+  "author": "三香見サカ",
+  "width": 722,
+  "height": 1080,
+  "ocr": [
+    {
+      "text": "凛と:",
+      "model": 0,
+      "rotation": 0,
+      "left": 193,
+      "top": 198,
+      "right": 345,
+      "bottom": 519
+    },
+    {
+      "text": "花:",
+      "model": 0,
+      "rotation": 0,
+      "left": 346,
+      "top": 264,
+      "right": 504,
+      "bottom": 606
+    },
+    {
+      "text": "Saka Mi.",
+      "model": 0,
+      "rotation": 0,
+      "left": 549,
+      "top": 142,
+      "right": 622,
+      "bottom": 164
+    },
+    {
+      "text": "ikam",
+      "model": 0,
+      "rotation": 0,
+      "left": 610,
+      "top": 159,
+      "right": 644,
+      "bottom": 172
+    },
+    {
+      "text": "1三香兒サ力",
+      "model": 0,
+      "rotation": 0,
+      "left": 653,
+      "top": 33,
+      "right": 701,
+      "bottom": 302
+    },
+    {
+      "text": "SHONENMAGAZINE CoMI。 一Kmoe.yz",
+      "model": 0,
+      "rotation": 0,
+      "left": 244,
+      "top": 1013,
+      "right": 681,
+      "bottom": 1059
+    },
+    {
+      "text": "SHONEN MAGAZINE COMI¢S",
+      "model": 0,
+      "rotation": 90,
+      "left": 244,
+      "top": 1038,
+      "right": 476,
+      "bottom": 1052
+    },
+    {
+      "text": "--Kmoe.xyz",
+      "model": 0,
+      "rotation": 90,
+      "left": 548,
+      "top": 1015,
+      "right": 683,
+      "bottom": 1055
+    },
+    {
+      "text": "凛以。",
+      "model": 0,
+      "rotation": 90,
+      "left": 186,
+      "top": 207,
+      "right": 382,
+      "bottom": 823
+    },
+    {
+      "text": "、8.",
+      "model": 0,
+      "rotation": 90,
+      "left": 280,
+      "top": 644,
+      "right": 467,
+      "bottom": 757
+    },
+    {
+      "text": "1凛",
+      "model": 0,
+      "rotation": 90,
+      "left": 200,
+      "top": 245,
+      "right": 466,
+      "bottom": 402
+    },
+    {
+      "text": "L花:",
+      "model": 0,
+      "rotation": 90,
+      "left": 191,
+      "top": 368,
+      "right": 558,
+      "bottom": 544
+    },
+    {
+      "text": "8",
+      "model": 0,
+      "rotation": 90,
+      "left": 380,
+      "top": 663,
+      "right": 438,
+      "bottom": 752
+    },
+    {
+      "text": "薰«花::",
+      "model": 0,
+      "rotation": 90,
+      "left": 344,
+      "top": 1,
+      "right": 527,
+      "bottom": 657
+    },
+    {
+      "text": "rintosaku",
+      "model": 0,
+      "rotation": 90,
+      "left": 491,
+      "top": 283,
+      "right": 571,
+      "bottom": 308
+    },
+    {
+      "text": "董",
+      "model": 0,
+      "rotation": 90,
+      "left": 332,
+      "top": 32,
+      "right": 528,
+      "bottom": 208
+    },
+    {
+      "text": "Kaoruhanawa",
+      "model": 0,
+      "rotation": 90,
+      "left": 486,
+      "top": 256,
+      "right": 597,
+      "bottom": 287
+    },
+    {
+      "text": "Saka MIkami",
+      "model": 0,
+      "rotation": 90,
+      "left": 547,
+      "top": 143,
+      "right": 652,
+      "bottom": 181
+    },
+    {
+      "text": "三香見サ力",
+      "model": 0,
+      "rotation": 90,
+      "left": 654,
+      "top": 17,
+      "right": 704,
+      "bottom": 320
+    },
+    {
+      "text": "11三香見サ力",
+      "model": 0,
+      "rotation": 270,
+      "left": 656,
+      "top": 34,
+      "right": 702,
+      "bottom": 302
+    },
+    {
+      "text": "集々花口",
+      "model": 0,
+      "rotation": 270,
+      "left": 327,
+      "top": 74,
+      "right": 516,
+      "bottom": 613
+    },
+    {
+      "text": "凛と”",
+      "model": 0,
+      "rotation": 270,
+      "left": 196,
+      "top": 198,
+      "right": 348,
+      "bottom": 519
+    },
+    {
+      "text": "SHONEN MAGAZINE coM1¢s>水moe.z",
+      "model": 0,
+      "rotation": 270,
+      "left": 241,
+      "top": 1020,
+      "right": 696,
+      "bottom": 1056
+    },
+    {
+      "text": "花",
+      "model": 1,
+      "rotation": 0,
+      "left": 328,
+      "top": 405,
+      "right": 506,
+      "bottom": 505
+    },
+    {
+      "text": "SHONEN MAGAZINE COMI。",
+      "model": 1,
+      "rotation": 0,
+      "left": 244,
+      "top": 1025,
+      "right": 474,
+      "bottom": 1051
+    },
+    {
+      "text": "11三香見サカ",
+      "model": 1,
+      "rotation": 0,
+      "left": 653,
+      "top": 33,
+      "right": 701,
+      "bottom": 302
+    },
+    {
+      "text": "ーKmoe.xyz",
+      "model": 1,
+      "rotation": 0,
+      "left": 509,
+      "top": 1016,
+      "right": 681,
+      "bottom": 1049
+    },
+    {
+      "text": "SHONEN MAGAZINE COMI¢S",
+      "model": 1,
+      "rotation": 90,
+      "left": 244,
+      "top": 1038,
+      "right": 476,
+      "bottom": 1052
+    },
+    {
+      "text": "--Kmoe.xyz",
+      "model": 1,
+      "rotation": 90,
+      "left": 548,
+      "top": 1015,
+      "right": 683,
+      "bottom": 1055
+    },
+    {
+      "text": "花",
+      "model": 1,
+      "rotation": 90,
+      "left": 235,
+      "top": 369,
+      "right": 511,
+      "bottom": 541
+    },
+    {
+      "text": "rintosaku",
+      "model": 1,
+      "rotation": 90,
+      "left": 491,
+      "top": 283,
+      "right": 571,
+      "bottom": 308
+    },
+    {
+      "text": "Kaoruhanawa",
+      "model": 1,
+      "rotation": 90,
+      "left": 486,
+      "top": 256,
+      "right": 597,
+      "bottom": 287
+    },
+    {
+      "text": "Saka MIkami",
+      "model": 1,
+      "rotation": 90,
+      "left": 547,
+      "top": 143,
+      "right": 652,
+      "bottom": 181
+    },
+    {
+      "text": "111香見サカ",
+      "model": 1,
+      "rotation": 90,
+      "left": 654,
+      "top": 17,
+      "right": 704,
+      "bottom": 320
+    },
+    {
+      "text": "111香見サカ",
+      "model": 1,
+      "rotation": 270,
+      "left": 656,
+      "top": 34,
+      "right": 702,
+      "bottom": 302
+    },
+    {
+      "text": "花",
+      "model": 1,
+      "rotation": 270,
+      "left": 330,
+      "top": 405,
+      "right": 508,
+      "bottom": 505
+    },
+    {
+      "text": "SHONEN MAGAZINE COMI¢s Kmoe.Kyz",
+      "model": 1,
+      "rotation": 270,
+      "left": 250,
+      "top": 1020,
+      "right": 690,
+      "bottom": 1056
+    }
+  ]
+}

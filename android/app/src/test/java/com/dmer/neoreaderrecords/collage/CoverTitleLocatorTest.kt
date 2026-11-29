@@ -2,6 +2,7 @@ package com.dmer.neoreaderrecords.collage
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class CoverTitleLocatorTest {
     private fun line(text: String, x: Float, y: Float, w: Float, h: Float, model: Int = 0) =
@@ -81,6 +82,55 @@ class CoverTitleLocatorTest {
         ))
         assertTrue(result.cropped)
         assertTrue("Chinese continuation was clipped", result.box.bottom * 1600 >= 350)
+    }
+
+    @Test fun actualLeaf5Volume08OcrKeepsTheMainTitleInsteadOfItsAuthorColumn() {
+        val json = javaClass.getResourceAsStream("/collage/author-credit-volume08.json")!!.bufferedReader().use { JSONObject(it.readText()) }
+        val raw = json.getJSONArray("ocr")
+        val lines = (0 until raw.length()).map { index ->
+            val row = raw.getJSONObject(index)
+            CoverTitleLocator.Line(row.getString("text"), CollageBox(row.getDouble("left").toFloat(), row.getDouble("top").toFloat(), row.getDouble("right").toFloat(), row.getDouble("bottom").toFloat()), row.getInt("model"), row.getInt("rotation"))
+        }
+        val width = json.getInt("width"); val height = json.getInt("height")
+        val result = CoverTitleLocator.find(json.getString("title"), json.getString("author"), width, height, lines)
+        assertTrue("Actual author column replaced the artistic main title", !result.cropped ||
+            (result.box.left * width <= 200 && result.box.top * height <= 35 && result.box.right * width >= 525 && result.box.bottom * height >= 780))
+    }
+
+    @Test fun actualMissingCharactersVoicedKanaAndExtraDigitsDoNotMakeAuthorCandidates() {
+        for (text in listOf("香見サガ", "落見サが", "盾見サカ", "111香見サカ", "香見SAKA")) {
+            val result = CoverTitleLocator.find("薰香花朵凜然綻放 - 卷08", "三香見サカ", 722, 1080,
+                listOf(line(text, 650f, 20f, 60f, 300f, 1)))
+            assertFalse("Author leaked through: $text", result.cropped)
+        }
+    }
+
+    @Test fun overlappingUnknownCreditIsRejectedUsingAnotherModelsAuthorRegion() {
+        val result = CoverTitleLocator.find("封面译名不同", "三香見サカ", 1000, 1600, listOf(
+            line("三香見サカ", 60f, 300f, 150f, 700f, 1),
+            line("UNKNOWN CREDIT", 62f, 302f, 147f, 695f, 0),
+            line("かおる花は凛とさく", 400f, 40f, 560f, 100f, 1)
+        ))
+        assertTrue(result.cropped)
+        assertTrue(result.box.left > .3f && result.box.bottom < .2f)
+    }
+
+    @Test fun bracketedNationalityAndRomanizedAuthorAliasAreRecognized() {
+        val result = CoverTitleLocator.find("薰香花朵凜然綻放", "［日］三香見サカ（Saka Mikami）", 1000, 1600,
+            listOf(line("Saka Mikami", 50f, 500f, 850f, 200f)))
+        assertFalse(result.cropped)
+    }
+
+    @Test fun exactBookTitleIsRetainedWhenItSharesTheAuthorsHanPrefix() {
+        val result = CoverTitleLocator.find("三香見的故事", "三香見サカ", 1000, 1600,
+            listOf(line("三香見的故事", 50f, 200f, 850f, 200f)))
+        assertTrue(result.cropped)
+    }
+
+    @Test fun aDomainOutsideTheKnownWatermarksCannotBecomeTheBookTitle() {
+        val result = CoverTitleLocator.find("未知艺术字", null, 1000, 1600,
+            listOf(line("scan.example.org", 50f, 700f, 850f, 200f)))
+        assertFalse(result.cropped)
     }
 
     @Test fun unreadableCoverFallsBackWithoutInventingTextOrCoordinates() {
