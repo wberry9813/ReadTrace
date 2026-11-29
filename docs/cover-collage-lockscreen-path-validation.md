@@ -26,7 +26,7 @@ Leaf5安装压缩Release，保留用户当前配置：拼贴、数量上限20、
 
 真实熄屏再亮屏后，14:08:59.014记录保存到 `/storage/emulated/0/Pictures/NeoReader/neoreader_wallpaper.png`；URI指向该固定文件，`fallback=false`。固定文件和App镜像字节一致，旧月历已替换，没有新增编号副本；SHA-256为 `14f999575b1bd1ab33f9356219fe59386970c0e8c6ab55497219f0a284b4674d`。
 
-再次熄屏后抓取系统截图，窗口确认前台为 `com.onyx/android.service.dreams.DreamActivity`；人工核对实际锁屏为拼贴。设备保留修复版及拼贴设置，停在拼贴锁屏，不恢复旧月历。仍请用户复核设备显示。
+再次熄屏后抓取系统截图，窗口确认前台为 `com.onyx/android.service.dreams.DreamActivity`；人工核对实际锁屏为拼贴。设备保留修复版及拼贴设置，停在拼贴锁屏，不恢复旧月历。后续用户已确认Leaf5正常显示拼贴。
 
 当前周期实际有9本可用书，20是上限，没有扩大周期或重复书籍。微信仍在亮屏／解锁联网完成后保存，下一次锁屏显示新图。
 

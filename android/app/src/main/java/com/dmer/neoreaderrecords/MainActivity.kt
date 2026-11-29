@@ -1134,10 +1134,10 @@ class MainActivity : ComponentActivity() {
         val sourceOptions = listOf(
             1001 to "Neo 阅读器\n读取文石本地阅读记录",
             1004 to "微信读书\n联网读取微信统计与封面",
-            1005 to "混合来源\n合并Neo、微信和KOReader数据",
-            1006 to "KOReader\n本地统计（支持自动刷新）"
+            1006 to "KOReader\n本地统计",
+            1005 to "混合来源\n合并Neo、微信和KOReader数据"
         )
-        val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.MIXED.name, DataSourceMode.KOREADER.name)
+        val sourceNames = listOf(DataSourceMode.DURATION.name, DataSourceMode.WEREAD.name, DataSourceMode.KOREADER.name, DataSourceMode.MIXED.name)
         sourceGroup = makeRadioGroup(sourceOptions, selectedId(prefs.getString("source_mode", DataSourceMode.DURATION.name) ?: DataSourceMode.DURATION.name, 1001, sourceOptions, sourceNames))
 
         val wallpaperOptions = listOf(
