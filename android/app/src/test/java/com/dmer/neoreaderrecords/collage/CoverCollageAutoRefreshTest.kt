@@ -108,6 +108,15 @@ class CoverCollageAutoRefreshTest {
         assertEquals(0, builds); assertFalse(prefs().contains(CoverCollageAutoRefresh.LAST_CHECK))
         engine().run("user_present_prewarm", "test"); assertEquals(1, saves)
     }
+    @Test fun aFailedSaveDoesNotDebounceAwayItsImmediateReplacement() {
+        prefs().edit().putString("source_mode", "WEREAD").commit()
+        engine().run("screen_on_prewarm", "test"); time += 6000; signature = "new-content"
+        val failing = CoverCollageAutoRefreshEngine(context, build = ::build,
+            save = { _, _ -> WallpaperFileStore.SaveResult(false, "", "disk full") }, delay = {}, now = { time })
+        assertEquals(AutoRefreshRunner.Outcome.RETRY, failing.run("user_present_prewarm", "test"))
+        engine().run("user_present_prewarm", "test")
+        assertEquals(2, saves); assertEquals("new-content", prefs().getString(CoverCollageAutoRefresh.LAST_SIGNATURE, ""))
+    }
     @Test fun missingWeReadKeyPreservesTheExistingImageWithoutReadingOrRetrying() {
         prefs().edit().putString("source_mode", "WEREAD").commit(); WeReadClient.saveApiKey(context, "")
         assertEquals(AutoRefreshRunner.Outcome.SUCCESS, engine().run("screen_on_prewarm", "test"))

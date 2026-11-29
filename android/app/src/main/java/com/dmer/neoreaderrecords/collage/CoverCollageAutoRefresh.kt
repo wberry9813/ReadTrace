@@ -137,7 +137,7 @@ internal class CoverCollageAutoRefreshEngine(
             status("interval"); return AutoRefreshRunner.Outcome.SUCCESS
         }
         val checkedAgo = now() - p.getLong(CoverCollageAutoRefresh.LAST_CHECK, 0L)
-        if (remote && ownOutput && reason != "daily_alarm" && checkedAgo >= 0 && checkedAgo < 5000 && p.getString(CoverCollageAutoRefresh.LAST_CHECK_KEY, "") == key) return AutoRefreshRunner.Outcome.SUCCESS
+        if (remote && ownOutput && p.getString(CoverCollageAutoRefresh.LAST_STATUS, "") in setOf("saved", "saved_with_warning", "unchanged") && reason != "daily_alarm" && checkedAgo >= 0 && checkedAgo < 5000 && p.getString(CoverCollageAutoRefresh.LAST_CHECK_KEY, "") == key) return AutoRefreshRunner.Outcome.SUCCESS
         AutoRefreshLog.i(context, "$runner collage auto accepted source=$source reason=$reason count=${captured.maxBooks}")
         try {
             val settle = if (remote) 3500L else if (source == "KOREADER") if (reason == "screen_off") 1500L else if (reason == "daily_alarm") 0L else 750L else 0L
