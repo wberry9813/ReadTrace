@@ -454,3 +454,5 @@ KOReader 自动刷新复用现有开关，使用独立读取流程和成功时�
 混合来源复用上述KOReader路径，并使用通用书单状态筛选；独立KOReader筛选保持单独保存。KOReader保留短记录，不套用Neo最小时长阈值，不读取KOReader摘录，也不将其记录写入App阅读库。混合来源仍在解锁后或每日定时执行，不在熄屏瞬间联网；自动混合月历仍需开启阅读落库。详见[混合接入与Leaf5验证](docs/koreader-mixed-source-validation.md)。
 
 封面拼贴的实现范围与测试记录见 [验证记录](docs/cover-collage-validation.md)。
+
+作者误裁修复与同批12/20本真机原图验证见 [专项记录](docs/cover-collage-author-fix-validation.md)。
