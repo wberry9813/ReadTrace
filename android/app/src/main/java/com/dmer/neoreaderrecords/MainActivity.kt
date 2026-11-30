@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var autoDailyTimeInput: EditText
     private lateinit var autoMinIntervalInput: EditText
     private val bookNoteInputs = mutableListOf<EditText>()
+    private data class SavedBookNote(val note: String, val title: String, val author: String, val keys: List<String>, val storeEnabled: Boolean)
+    private val savedBookNotes = mutableMapOf<Int, SavedBookNote>()
     private lateinit var autoModeHintText: TextView
     private lateinit var autoStateText: TextView
     private lateinit var updateStatusText: TextView
@@ -1050,6 +1052,7 @@ class MainActivity : ComponentActivity() {
         val bookNoteModeHint = addHint("说明：手动备注按“每本书长期备注”保存，最多支持30本。未启用阅读数据落库时按当前 NO.01~NO.30 位置保存，排序变化可能错位；启用后会尽量按书籍 key 保存，更稳定。热门划线来自微信公开热门内容，不代表你本人划线。")
         val bookNoteRows = mutableListOf<View>()
         bookNoteInputs.clear()
+        savedBookNotes.clear()
         val savedNotePrefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
         for (i in 0 until StatisticsLayoutPolicy.MAX_TOP_N) {
             val titleForHint = savedNotePrefs.getString("last_book_order_$i", "")?.takeIf { it.isNotBlank() }
@@ -3229,6 +3232,7 @@ class MainActivity : ComponentActivity() {
     private fun saveBookNotesFromUi() {
         if (bookNoteInputs.isEmpty()) return
         val prefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
+        val storeEnabled = AutoRefreshConfig.isReadingDataStoreEnabled(this)
         for (i in bookNoteInputs.indices) {
             val note = bookNoteInputs.getOrNull(i)?.text?.toString()?.trim().orEmpty()
             val title = prefs.getString("last_book_order_$i", "") ?: ""
@@ -3237,14 +3241,15 @@ class MainActivity : ComponentActivity() {
                 .split("|")
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
+            val state = SavedBookNote(note, title, author, keys, storeEnabled)
+            if (savedBookNotes[i] == state) continue
             val edit = prefs.edit().putString("book_note_$i", note)
             keys.forEach { key -> edit.putString("book_note_key_${key.hashCode()}", note) }
             edit.apply()
-            if (AutoRefreshConfig.isReadingDataStoreEnabled(this) && note.isNotBlank()) {
-                keys.firstOrNull()?.let { key ->
-                    ReadingDataStore.upsertBookNote(this, key, title.ifBlank { "NO.${i + 1}" }, author.ifBlank { null }, note)
-                }
-            }
+            val stored = if (storeEnabled && note.isNotBlank()) keys.firstOrNull()?.let { key ->
+                ReadingDataStore.upsertBookNote(this, key, title.ifBlank { "NO.${i + 1}" }, author.ifBlank { null }, note)
+            } ?: true else true
+            if (stored) savedBookNotes[i] = state
         }
     }
 

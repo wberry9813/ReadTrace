@@ -281,4 +281,24 @@ class MainActivitySettingsTest {
         assertEquals(3, a.settings().topN)
         controller.pause().stop().destroy()
     }
+
+    @Test fun unchangedNotesAreNotRewrittenToTheDatabaseOnEverySettingsEdit() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        prefs.edit().putBoolean(AutoRefreshConfig.KEY_READING_DATA_STORE_ENABLED, true)
+            .putString("last_book_keys_0", "NEO:note-fixture").putString("last_book_order_0", "测试书籍").commit()
+        val save = MainActivity::class.java.getDeclaredMethod("saveBookNotesFromUi").apply { isAccessible = true }
+        save.invoke(a)
+        val first = requireNotNull(ReadingDataStore.queryBookNote(context, listOf("NEO:note-fixture")))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        save.invoke(a)
+        assertEquals(first.updatedAt, ReadingDataStore.queryBookNote(context, listOf("NEO:note-fixture"))!!.updatedAt)
+        val initializing = MainActivity::class.java.getDeclaredField("isInitializingUi").apply { isAccessible = true }
+        initializing.setBoolean(a, true)
+        a.field<List<EditText>>("bookNoteInputs")[0].setText("只写入发生变化的备注")
+        initializing.setBoolean(a, false)
+        save.invoke(a)
+        assertEquals("只写入发生变化的备注", ReadingDataStore.queryBookNote(context, listOf("NEO:note-fixture"))!!.note)
+        controller.pause().stop().destroy()
+    }
 }
