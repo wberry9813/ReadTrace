@@ -1052,6 +1052,13 @@ class MainActivity : ComponentActivity() {
             val row = bindEditRow("NO.${(i + 1).toString().padStart(2, '0')} 备注", input, numericOnly = false, maxDigits = null)
             (row.getChildAt(1) as? EditText)?.hint = titleForHint ?: "填写备注"
             bookNoteRows += row
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (!isInitializingUi) applySettingsPreview()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
         val calendarTemplateSegment = bindSegmented("月历模板", calendarTemplateGroup, calendarTemplateOptions, isVertical = true)
         val calendarTemplateHint = addHint("说明：经典封面墙会堆叠多本封面；圆角卡片只显示当天排序第一本书，优先保证格子整齐和小屏可读。")
@@ -1666,7 +1673,8 @@ class MainActivity : ComponentActivity() {
             settings,
             if (settings.sourceMode in setOf(DataSourceMode.KOREADER, DataSourceMode.MIXED)) koreaderPathInput.text.toString() else "",
             if (settings.sourceMode in setOf(DataSourceMode.WEREAD, DataSourceMode.MIXED)) wereadApiKeyInput.text.toString() else "",
-            selectedFontDirUri.orEmpty(), readingDataStoreCheck.isChecked
+            selectedFontDirUri.orEmpty(), readingDataStoreCheck.isChecked,
+            bookNoteInputs.map { it.text.toString() }
         ).joinToString("\u0000")
         return java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }

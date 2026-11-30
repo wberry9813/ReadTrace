@@ -230,9 +230,10 @@ internal class InkSettingsLayout(private val context: Context, private val compa
     fun number(label: String, target: EditText, min: Int, max: Int): LinearLayout {
         val row = line(label)
         fun current() = (target.text.toString().toIntOrNull() ?: min).coerceIn(min, max)
+        fun numberText(value: Int) = String.format(java.util.Locale.ROOT, "%d", value)
         val controls = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         val editor = EditText(context).apply {
-            setText(current().toString())
+            setText(numberText(current()))
             contentDescription = label
             textSize = fontSize
             gravity = Gravity.CENTER
@@ -260,7 +261,10 @@ internal class InkSettingsLayout(private val context: Context, private val compa
             setPadding(0, 0, 0, 0)
             background = border()
             setTextColor(Color.BLACK)
-            setOnClickListener { target.setText((current() + delta).coerceIn(min, max).toString()); editor.setText(current().toString()) }
+            setOnClickListener {
+                target.setText(numberText((current() + delta).coerceIn(min, max)))
+                editor.setText(numberText(current()))
+            }
         }
         controls.addView(step("−", -1), LinearLayout.LayoutParams(dp(40), dp(44)))
         controls.addView(editor, LinearLayout.LayoutParams(dp(66), dp(44)))

@@ -178,4 +178,16 @@ class MainActivitySettingsTest {
         assertNotEquals(afterKey, key())
         controller.pause().stop().destroy()
     }
+
+    @Test fun inlineBookNotesPersistImmediatelyWithoutRenderingAndInvalidateTheirPreview() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val startupQueries = provider.queries
+        a.field<List<EditText>>("bookNoteInputs")[0].setText("直接编辑第一行\n保留第二行")
+        assertEquals("直接编辑第一行\n保留第二行", prefs.getString("book_note_0", ""))
+        assertTrue(a.field<Boolean>("previewDirty"))
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        assertEquals(startupQueries, provider.queries)
+        controller.pause().stop().destroy()
+    }
 }
