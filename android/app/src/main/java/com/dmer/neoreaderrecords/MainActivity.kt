@@ -443,25 +443,8 @@ class MainActivity : ComponentActivity() {
         systemFonts.addAll(loadSystemFonts())
         selectedWeekStartYmd = prefs.getString("week_start", currentWeekStartYmd()) ?: currentWeekStartYmd()
         selectedWeekEndYmd = prefs.getString("week_end", currentWeekEndYmd()) ?: currentWeekEndYmd()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
-            isFocusableInTouchMode = true
-        }
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            val keyboard = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
-            androidx.core.view.WindowInsetsCompat.CONSUMED
-        }
-        root.addView(TextView(this).apply {
-            text = "阅迹壁纸"
-            textSize = 21f
-            setTextColor(Color.BLACK)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setPadding(dp(14), dp(12), dp(14), dp(8))
-        })
-        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), 0, dp(10), 0) }
+        val root = com.dmer.neoreaderrecords.ui.InkPageLayout(this)
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun navItem(textValue: String, key: String): Button = Button(this).apply {
             text = textValue
             tag = "nav:$key"
@@ -496,11 +479,11 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.DKGRAY)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(14), dp(5), dp(14), dp(5))
+            setPadding(0, dp(6), 0, dp(6))
         }
         settingsPage = buildSettingsPage(prefs)
         previewPage = buildPreviewPage()
-        val actionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(5), dp(12), dp(8)) }
+        val actionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
         fun action(label: String, key: String, primary: Boolean, callback: () -> Unit) {
             actionBar.addView(Button(this).apply {
                 text = label
@@ -511,7 +494,7 @@ class MainActivity : ComponentActivity() {
                 setTextColor(if (primary) Color.WHITE else Color.BLACK)
                 background = android.graphics.drawable.GradientDrawable().apply { setColor(if (primary) Color.BLACK else Color.WHITE); setStroke(dp(1), Color.BLACK); cornerRadius = dp(2).toFloat() }
                 setOnClickListener { currentFocus?.clearFocus(); callback() }
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = if (actionBar.childCount == 0) 0 else dp(8) })
         }
         action("刷新预览", "refresh", false) { refreshPreviewData() }
         action("生成壁纸", "generate", true) { generateAndSaveFromCurrentSettings() }
@@ -694,7 +677,7 @@ class MainActivity : ComponentActivity() {
         settingsUi = ui
         val wallpaperRoot = ui.column()
         val commonRoot = ui.column()
-        val settingsHeader = ui.column().apply { setPadding(ui.dp(14), ui.dp(6), ui.dp(14), 0) }
+        val settingsHeader = ui.column().apply { setPadding(0, ui.dp(8), 0, ui.dp(8)) }
         var pageRoot = wallpaperRoot
         var root = wallpaperRoot
         val hiddenHost = ui.column().apply { visibility = View.GONE }
@@ -1362,8 +1345,9 @@ class MainActivity : ComponentActivity() {
         descendants(commonRoot).filterIsInstance<Button>().filter { it.tag?.toString()?.startsWith("choice:") != true }.forEach { button ->
             button.textSize = 16f
             button.isAllCaps = false
-            button.minHeight = ui.dp(44)
-            button.minimumHeight = ui.dp(44)
+            button.minHeight = ui.dp(48)
+            button.minimumHeight = ui.dp(48)
+            button.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
             button.setTextColor(Color.BLACK)
             button.background = ui.border()
         }
@@ -1374,7 +1358,7 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.DKGRAY)
             maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
+            setPadding(0, ui.dp(4), 0, ui.dp(4))
             setOnClickListener { AlertDialog.Builder(this@MainActivity).setTitle("生成详情").setMessage(text).setPositiveButton("知道了", null).show() }
         }
 
@@ -2741,11 +2725,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildPreviewPage(): View {
+        val d = resources.displayMetrics.density
+        fun dp(value: Int) = (value * d + .5f).toInt()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 12, 12, 12)
+            setPadding(0, dp(8), 0, dp(8))
         }
-        previewText = TextView(this).apply { textSize = 13f; setTextColor(Color.DKGRAY); setPadding(8, 4, 8, 8) }
+        previewText = TextView(this).apply { textSize = 13f; setTextColor(Color.DKGRAY); setPadding(0, dp(4), 0, dp(8)) }
         previewImage = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER

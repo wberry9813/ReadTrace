@@ -39,7 +39,8 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         isFillViewport = true
         isSmoothScrollingEnabled = false
         setBackgroundColor(Color.WHITE)
-        content.setPadding(dp(14), dp(8), dp(14), dp(16))
+        // The page owns horizontal safe margins so tabs, content and actions align.
+        content.setPadding(0, 0, 0, dp(16))
         addView(content)
     }
 
@@ -125,7 +126,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val buttons = mutableListOf<Pair<Int, Button>>()
         options.chunked(columns.coerceAtLeast(1)).forEach { chunk ->
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            chunk.forEach { (id, description) ->
+            chunk.forEachIndexed { index, (id, description) ->
                 val button = Button(context).apply {
                     text = description.substringBefore('\n')
                     tag = "choice:$id"
@@ -134,8 +135,8 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     isAllCaps = false
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = dp(44)
-                    minimumHeight = dp(44)
+                    minHeight = dp(48)
+                    minimumHeight = dp(48)
                     setPadding(dp(3), dp(6), dp(3), dp(6))
                     background = border()
                     setTextColor(Color.BLACK)
@@ -146,7 +147,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     }
                 }
                 buttons += id to button
-                row.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(0, dp(2), dp(3), dp(2)) })
+                row.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(if (index == 0) 0 else dp(6), dp(3), 0, dp(3)) })
             }
             wrap.addView(row)
         }
@@ -240,6 +241,8 @@ internal class InkSettingsLayout(private val context: Context, private val compa
             inputType = InputType.TYPE_CLASS_NUMBER
             imeOptions = EditorInfo.IME_ACTION_DONE
             setSingleLine(true)
+            minimumHeight = dp(48)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         fun commit() {
             val next = (editor.text.toString().toIntOrNull() ?: current()).coerceIn(min, max).toString()
@@ -256,8 +259,8 @@ internal class InkSettingsLayout(private val context: Context, private val compa
             textSize = 18f
             minWidth = 0
             minimumWidth = 0
-            minHeight = dp(44)
-            minimumHeight = dp(44)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
             setPadding(0, 0, 0, 0)
             background = border()
             setTextColor(Color.BLACK)
@@ -266,9 +269,9 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                 editor.setText(numberText(current()))
             }
         }
-        controls.addView(step("−", -1), LinearLayout.LayoutParams(dp(40), dp(44)))
-        controls.addView(editor, LinearLayout.LayoutParams(dp(66), dp(44)))
-        controls.addView(step("＋", 1), LinearLayout.LayoutParams(dp(40), dp(44)))
+        controls.addView(step("−", -1), LinearLayout.LayoutParams(dp(48), -1))
+        controls.addView(editor, LinearLayout.LayoutParams(dp(72), -2))
+        controls.addView(step("＋", 1), LinearLayout.LayoutParams(dp(48), -1))
         row.addView(controls)
         return row
     }

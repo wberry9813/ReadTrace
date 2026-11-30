@@ -79,6 +79,46 @@ class MainActivitySettingsTest {
     private fun View.all(): List<View> = listOf(this) + if (this is ViewGroup) (0 until childCount).flatMap { getChildAt(it).all() } else emptyList()
     private fun MainActivity.click(tag: String) { window.decorView.findViewWithTag<View>(tag).performClick() }
 
+    private fun assertScreenLayout(widthDp: Int, heightDp: Int) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val page = activity.window.decorView.findViewWithTag<InkPageLayout>("layout:page")
+        val density = activity.resources.displayMetrics.density
+        val width = (widthDp * density + .5f).toInt()
+        val height = (heightDp * density + .5f).toInt()
+        fun verify(view: View) {
+            if (view.visibility != View.VISIBLE) return
+            val parent = view.parent as? ViewGroup
+            if (parent != null && view !== page) {
+                assertTrue("Left overflow ${view.javaClass.simpleName} $widthDp", view.left >= 0)
+                assertTrue("Right overflow ${view.javaClass.simpleName} $widthDp", view.right <= parent.width)
+            }
+            if (view is Button || view is EditText) {
+                val text = (view as TextView).layout
+                assertTrue("Clipped text ${view.text} $widthDp", text.height <= view.height - view.compoundPaddingTop - view.compoundPaddingBottom)
+            }
+            if (view is ViewGroup) (0 until view.childCount).forEach { verify(view.getChildAt(it)) }
+        }
+        fun measure() {
+            page.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, width, height)
+            verify(page)
+        }
+        for (mode in listOf(1201, 1202, 1204, 1205)) {
+            activity.field<RadioGroup>("wallpaperModeGroup").check(mode)
+            measure()
+            assertTrue(activity.field<ScrollView>("wallpaperScroll").height > 0)
+        }
+        activity.click("nav:common")
+        measure()
+        assertTrue(activity.field<ScrollView>("commonScroll").height > 0)
+        controller.pause().stop().destroy()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi") fun narrowReaderFitsAllActualSettingsPages() = assertScreenLayout(320, 640)
+    @Test @Config(qualifiers = "w600dp-h800dp-xhdpi") fun standardReaderFitsAllActualSettingsPages() = assertScreenLayout(600, 800)
+    @Test @Config(qualifiers = "w1200dp-h1600dp-xhdpi") fun largeReaderFitsAllActualSettingsPages() = assertScreenLayout(1200, 1600)
+
     @Test fun editingSettingsDoesNotReadReadingProvidersOrRenderPreview() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = controller.get()
@@ -128,6 +168,10 @@ class MainActivitySettingsTest {
     @Test fun settingsCommonAndPreviewAreSeparateAndNavigationDoesNotRender() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = controller.get()
+        val page = a.window.decorView.findViewWithTag<InkPageLayout>("layout:page")
+        assertNotNull(page)
+        assertFalse(page.all().filterIsInstance<TextView>().any { it.text.toString() == "阅迹壁纸" })
+        assertSame(a.window.decorView.findViewWithTag<View>("nav:settings").parent, page.getChildAt(0))
         val startupDiagnosticQueries = provider.queries
         a.click("nav:common")
         assertEquals(View.GONE, a.field<View>("settingsPage").visibility)
