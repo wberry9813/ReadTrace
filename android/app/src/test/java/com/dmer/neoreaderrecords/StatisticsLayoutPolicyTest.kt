@@ -19,4 +19,11 @@ class StatisticsLayoutPolicyTest {
         }
         assertEquals(.52f, StatisticsLayoutPolicy.scale(7000f, 1680, 5, 120f), .0001f)
     }
+    @Test fun fixedAxisClampsOverflowWithoutChangingInRangeValues() {
+        val axis = 180 * 60_000f
+        assertEquals(1f, StatisticsLayoutPolicy.chartFraction(600 * 60_000L, axis), 0f)
+        assertEquals(.5f, StatisticsLayoutPolicy.chartFraction(90 * 60_000L, axis), 0f)
+        assertEquals(0f, StatisticsLayoutPolicy.chartFraction(-60_000L, axis), 0f)
+        assertEquals(0f, StatisticsLayoutPolicy.chartFraction(0L, 0f), 0f)
+    }
 }

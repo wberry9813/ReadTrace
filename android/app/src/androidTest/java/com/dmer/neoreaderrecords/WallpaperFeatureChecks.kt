@@ -72,7 +72,15 @@ internal object WallpaperFeatureChecks {
             for (template in listOf("RECEIPT", "READING_MENU", "EXCERPT_MENU")) {
                 prefs.edit().putString("source_mode", "DURATION").putString("stats_template", template).putInt("top_n", 30).commit()
                 val bitmap = draw.invoke(AutoWallpaperGenerator, context, start, end, chart, books, read.invoke(AutoWallpaperGenerator, context), "N") as Bitmap
-                try { save("stats30-${template.lowercase(Locale.ROOT)}", bitmap) } finally { bitmap.recycle() }
+                try {
+                    // The fixture deliberately exceeds its fixed 180-minute axis (600 minutes).
+                    // A chart bar must not paint into the final book rows above the plot.
+                    if (template != "EXCERPT_MENU") {
+                        val bookAreaY = bitmap.height * if (template == "RECEIPT") .78f else .61f
+                        check(bitmap.getPixel(bitmap.width / 2, bookAreaY.toInt()) == Color.WHITE) { "Chart overlaps the last book rows" }
+                    }
+                    save("stats30-${template.lowercase(Locale.ROOT)}", bitmap)
+                } finally { bitmap.recycle() }
                 check(prefs.getString("last_book_order_29", "") == "第30本测试书籍")
             }
 

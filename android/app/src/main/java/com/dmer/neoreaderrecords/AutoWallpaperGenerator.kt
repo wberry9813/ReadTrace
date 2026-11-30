@@ -3336,7 +3336,7 @@ object AutoWallpaperGenerator {
 
             for (i in 0 until n) {
                 val x = if (n == 1) (chartLeft + chartRight) / 2f else chartLeft + i * (chartRight - chartLeft) / (n - 1).toFloat()
-                val yv = chartBottom - ((stats.points[i] / max) * (chartBottom - chartTop))
+                val yv = chartBottom - StatisticsLayoutPolicy.chartFraction(stats.points[i], max) * (chartBottom - chartTop)
                 if (s0.chartStyleMode == "BAR") {
                     val bw = (s(24f)).coerceAtMost((chartRight - chartLeft) / n * 0.7f)
                     c.drawRect(x - bw / 2f, yv, x + bw / 2f, chartBottom, black)
