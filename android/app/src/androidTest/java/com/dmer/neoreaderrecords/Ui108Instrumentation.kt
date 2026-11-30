@@ -261,7 +261,8 @@ class Ui108Instrumentation : Instrumentation() {
             clickTag("nav:preview")
             screenshot("preview-stale")
             onUi { field<EditText>("titleInput").setText("我的阅读账单") }
-            result.putString("result", "PASS: isolated upgrade settings retained; all four types and sources; retained detailed controls; separate preview; explicit read-only local preview; stale-state feedback; scroll restoration")
+            WallpaperFeatureChecks.run(targetContext, activity, artifacts, ::onUi, ::screenshot)
+            result.putString("result", "PASS: isolated settings retained; four types and sources; separate preview; stale state; scroll restoration; TopN30 and 30 notes; native statistics render; custom collage areas and pixel-identical default reset")
             result.putInt("screenshots", shots)
             File(artifacts, "result.txt").writeText(result.getString("result").orEmpty())
         } catch (error: Throwable) {
