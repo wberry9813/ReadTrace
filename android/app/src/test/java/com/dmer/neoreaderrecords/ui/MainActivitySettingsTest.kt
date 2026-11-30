@@ -1,0 +1,161 @@
+package com.dmer.neoreaderrecords.ui
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import com.dmer.neoreaderrecords.*
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
+
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [24])
+class MainActivitySettingsTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val prefs get() = context.getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
+    private val provider = CountingProvider()
+
+    class CountingProvider : ContentProvider() {
+        var queries = 0
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
+            queries++
+            return MatrixCursor(projection ?: arrayOf("_id"))
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+    }
+
+    @Before fun prepare() {
+        context.getSharedPreferences("github_release_update", Context.MODE_PRIVATE).edit().clear().putLong("update_last_check_ms", System.currentTimeMillis()).commit()
+        context.getSharedPreferences("ui_state", Context.MODE_PRIVATE).edit().clear().commit()
+        prefs.edit().clear()
+            .putBoolean("auto_refresh_enabled", false).putBoolean("reading_data_store_enabled", false)
+            .putString("source_mode", "DURATION").putString("wallpaper_mode", "STATS")
+            .putString("period_mode", "CUSTOM").putString("week_start", "2026-10-01").putString("week_end", "2026-10-31")
+            .putString("reading_filter_mode", "READING_ONLY").putString("koreader_reading_filter_mode", "FINISHED_ONLY")
+            .putBoolean("include_unread", true).putInt("min_duration_minutes", 17).putInt("top_n", 3).putInt("cover_collage_count", 37)
+            .putString("stats_template", "READING_MENU").putString("calendar_template", "ROUNDED_CARD")
+            .putString("calendar_feature_book_rule", "LATEST").putString("calendar_stack_order", "SHORTEST_TOP")
+            .putString("cover_fit_mode", "CROP").putString("progress_mode", "PERCENT").putString("time_unit", "MINUTE")
+            .putString("receipt_title", "保留我的账单").putFloat("receipt_title_size", 88f).putFloat("receipt_body_size", 28f)
+            .putString("serial_number_mode", "CUSTOM").putString("serial_number_custom", "012345").putFloat("serial_number_size", 56f)
+            .putString("boox_device_preset", BooxDevicePresets.CUSTOM_KEY).putBoolean("boox_device_preset_user_set", true)
+            .putInt("custom_wallpaper_width", 824).putInt("custom_wallpaper_height", 1648)
+            .putBoolean("show_chart", true).putBoolean("show_progress_status", false).putBoolean("show_author", false).putBoolean("show_book_duration", false)
+            .putString("chart_style_mode", "BAR").putBoolean("show_peak_label", false).putString("y_axis_mode", "FIXED").putInt("y_axis_fixed_max_minutes", 777)
+            .putString("footer_mode", "BARCODE").putString("note_text", "第一行\n第二行").putString("book_note_mode", "MANUAL")
+            .putString("footer_note_source", "CUSTOM").putBoolean("footer_show_book_title", false).putString("excerpt_source_mode", "POPULAR_ONLY")
+            .putFloat("barcode_width_scale", 1.2f).putString("barcode_gap_mode", "LOOSE")
+            .putString("title_font", "SERIF_BOLD").putString("body_font", "MONO").putString("book_note_0", "原有书籍备注\n保留第二行")
+            .putString(AutoRefreshConfig.KEY_AUTO_MODE, AutoRefreshConfig.MODE_DAILY)
+            .putString(AutoRefreshConfig.KEY_DAILY_TIME, "18:45").putInt(AutoRefreshConfig.KEY_SCREEN_OFF_MIN_INTERVAL, 11)
+            .putString(WallpaperFileStore.PREF_KEY_CUSTOM_TREE_URI, "content://example/tree/retained")
+            .putString("future_option_to_keep", "do-not-clear")
+            .commit()
+        WeReadClient.saveApiKey(context, "test-key-kept-on-device")
+        context.getSharedPreferences(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.PREFS, Context.MODE_PRIVATE)
+            .edit().putString("path", "/example/koreader/statistics.sqlite3").commit()
+        ShadowContentResolver.registerProviderInternal("com.onyx.content.database.ContentProvider", provider)
+        ShadowContentResolver.registerProviderInternal("com.onyx.kreader.statistics.provider", provider)
+    }
+
+    @Suppress("UNCHECKED_CAST") private fun <T> MainActivity.field(name: String): T = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this) as T
+    private fun MainActivity.settings(): MainActivity.Settings = MainActivity::class.java.getDeclaredMethod("readSettingsFromUi").apply { isAccessible = true }.invoke(this) as MainActivity.Settings
+    private fun View.all(): List<View> = listOf(this) + if (this is ViewGroup) (0 until childCount).flatMap { getChildAt(it).all() } else emptyList()
+    private fun MainActivity.click(tag: String) { window.decorView.findViewWithTag<View>(tag).performClick() }
+
+    @Test fun editingSettingsDoesNotReadReadingProvidersOrRenderPreview() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val startupDiagnosticQueries = provider.queries
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        a.field<EditText>("titleInput").setText("直接修改")
+        a.field<EditText>("topNInput").setText("4")
+        assertEquals("直接修改", prefs.getString("receipt_title", ""))
+        assertEquals(4, prefs.getInt("top_n", 0))
+        assertEquals(startupDiagnosticQueries, provider.queries)
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun allExistingSavedRenderValuesSurviveOpeningAndRecreation() {
+        val expected = prefs.all.toMap()
+        var controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        expected.forEach { (key, value) -> assertEquals(key, value, prefs.all[key]) }
+        val initial = controller.get().settings()
+        assertEquals(37, initial.collageCount)
+        assertEquals("test-key-kept-on-device", WeReadClient.loadApiKey(context))
+        assertEquals("/example/koreader/statistics.sqlite3", com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(context))
+        assertEquals("原有书籍备注\n保留第二行", prefs.getString("book_note_0", ""))
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertEquals(initial, controller.get().settings())
+        expected.forEach { (key, value) -> assertEquals(key, value, prefs.all[key]) }
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun typeAndSourceChangesKeepDensityStatisticsAndKoReaderFiltersIndependent() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val startupDiagnosticQueries = provider.queries
+        val mode = a.field<RadioGroup>("wallpaperModeGroup")
+        val source = a.field<RadioGroup>("sourceGroup")
+        listOf(1205, 1204, 1201).forEach { mode.check(it); assertEquals(37, a.settings().collageCount); assertEquals(3, a.settings().topN) }
+        source.check(1006)
+        assertEquals(MainActivity.ReadingFilterMode.FINISHED_ONLY, a.settings().readingFilterMode)
+        source.check(1001)
+        assertEquals(MainActivity.ReadingFilterMode.READING_ONLY, a.settings().readingFilterMode)
+        assertEquals("FINISHED_ONLY", prefs.getString("koreader_reading_filter_mode", ""))
+        assertEquals(startupDiagnosticQueries, provider.queries)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun settingsCommonAndPreviewAreSeparateAndNavigationDoesNotRender() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val startupDiagnosticQueries = provider.queries
+        a.click("nav:common")
+        assertEquals(View.GONE, a.field<View>("settingsPage").visibility)
+        assertEquals(View.VISIBLE, a.field<View>("commonSettingsPage").visibility)
+        assertEquals(View.GONE, a.field<View>("previewPage").visibility)
+        val text = a.field<View>("commonSettingsPage").all().filterIsInstance<TextView>().map { it.text.toString() }
+        for (label in listOf("读取统计测试", "缓存最近封面测试", "清理所有封面缓存", "导出诊断包", "管理阅读记录", "保存 Key", "测试连接", "检查后台与定时权限")) assertTrue(label, text.contains(label))
+        a.click("nav:preview")
+        assertEquals(View.GONE, a.field<View>("settingsPage").visibility)
+        assertEquals(View.GONE, a.field<View>("commonSettingsPage").visibility)
+        assertEquals(View.VISIBLE, a.field<View>("previewPage").visibility)
+        assertTrue(a.field<TextView>("previewText").text.contains("尚未生成"))
+        a.click("nav:settings")
+        assertEquals(View.VISIBLE, a.field<View>("settingsPage").visibility)
+        assertEquals(startupDiagnosticQueries, provider.queries)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun automaticCoverFallbackCanBeEditedWithoutSwitchingTheActiveMode() {
+        prefs.edit().putString("wallpaper_mode", "AUTO_COVER").commit()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val button = a.field<View>("settingsPage").all().filterIsInstance<Button>().single { it.text == "编辑回退账单设置" }
+        button.performClick()
+        assertEquals("AUTO_COVER", a.settings().wallpaperMode)
+        a.field<EditText>("titleInput").setText("回退账单标题")
+        assertEquals("AUTO_COVER", prefs.getString("wallpaper_mode", ""))
+        assertEquals("回退账单标题", prefs.getString("receipt_title", ""))
+        controller.pause().stop().destroy()
+    }
+}

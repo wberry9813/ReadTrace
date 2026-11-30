@@ -132,6 +132,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private lateinit var changeStateText: TextView
 
+    private lateinit var commonSettingsPage: View
+    private lateinit var wallpaperScroll: ScrollView
+    private lateinit var commonScroll: ScrollView
+    private var settingsUi: com.dmer.neoreaderrecords.ui.InkSettingsLayout? = null
+    private var refreshSettingsVisibility: (() -> Unit)? = null
+    private var editingCoverFallback = false
+    private var lastCoverMode = 1202
+    private var applyingSettings = false
+    private var previewDirty = true
+    private var previewSettings: Settings? = null
+    private var lastAutoScheduleKey: String? = null
+    private var isBuildingLocal = false
     private lateinit var settingsPage: View
     private lateinit var previewPage: View
     private lateinit var previewImage: ImageView
@@ -290,7 +302,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         checkAllFilesAccessPermission()
-        setupUi()
+        setupUi(savedInstanceState)
     }
 
     private fun checkAllFilesAccessPermission() {
@@ -383,6 +395,7 @@ class MainActivity : ComponentActivity() {
         oldTitle?.let { v -> systemFonts.indexOf(v).takeIf { it >= 0 }?.let { titleFontSpinner.setSelection(it) } }
         oldBody?.let { v -> systemFonts.indexOf(v).takeIf { it >= 0 }?.let { bodyFontSpinner.setSelection(it) } }
         fontScanText.text = fontScanReport
+        settingsUi?.refresh()
     }
 
     private fun fontLabel(entry: String): String {
@@ -416,117 +429,120 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setupUi() {
+    private fun setupUi(savedState: Bundle?) {
         isInitializingUi = true
         val prefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
-        val compactUi = isCompactPhoneUi()
+        val uiState = getSharedPreferences("ui_state", Context.MODE_PRIVATE)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d + .5f).toInt()
         selectedFontDirUri = prefs.getString("font_tree_uri", null)
         systemFonts.clear()
         systemFonts.addAll(loadSystemFonts())
         selectedWeekStartYmd = prefs.getString("week_start", currentWeekStartYmd()) ?: currentWeekStartYmd()
         selectedWeekEndYmd = prefs.getString("week_end", currentWeekEndYmd()) ?: currentWeekEndYmd()
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(if (compactUi) 14 else 24, if (compactUi) 14 else 24, if (compactUi) 14 else 24, if (compactUi) 14 else 24)
             setBackgroundColor(Color.WHITE)
+            isFocusableInTouchMode = true
         }
-        fun inkBorder(stroke: Int = 4, fill: Int = Color.WHITE): GradientDrawable {
-            return GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(fill)
-                setStroke(stroke, Color.BLACK)
-            }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
-        fun makeNavItem(textValue: String, key: String, onTap: () -> Unit): TextView {
-            return TextView(this).apply {
-                text = textValue
-                textSize = if (compactUi) 16f else 18f
-                gravity = Gravity.CENTER
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setPadding(if (compactUi) 6 else 12, if (compactUi) 16 else 22, if (compactUi) 6 else 12, if (compactUi) 16 else 22)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    currentPageKey = key
-                    onTap()
-                }
-            }
+        root.addView(TextView(this).apply {
+            text = "阅迹壁纸"
+            textSize = 21f
+            setTextColor(Color.BLACK)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+        })
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), 0, dp(10), 0) }
+        fun navItem(textValue: String, key: String): Button = Button(this).apply {
+            text = textValue
+            tag = "nav:$key"
+            textSize = 16f
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(3), dp(8), dp(3), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener { showUiPage(key) }
+            nav.addView(this)
         }
-        fun makeActionItem(textValue: String, primary: Boolean, onTap: () -> Unit): TextView {
-            return TextView(this).apply {
-                text = textValue
-                textSize = if (compactUi) 16f else 18f
-                gravity = Gravity.CENTER
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(if (primary) Color.WHITE else Color.BLACK)
-                background = inkBorder(4, if (primary) Color.BLACK else Color.WHITE)
-                setPadding(if (compactUi) 6 else 12, if (compactUi) 16 else 22, if (compactUi) 6 else 12, if (compactUi) 16 else 22)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(0, 0, 12, 0)
-                }
-                setOnClickListener { onTap() }
-            }
-        }
-        fun dividerVertical(): View = View(this).apply {
-            setBackgroundColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(4, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-
-        val navGroup = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = inkBorder(4)
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(0, 0, 0, 16)
-            }
-        }
-        val navSettings = makeNavItem("设置", "settings") { showSettingsPage() }
-        val navPreview = makeNavItem("预览", "preview") { showPreviewPage() }
-        val refreshAction = makeActionItem(if (compactUi) "刷新" else "刷新预览", false) { refreshPreviewData() }
-        val generateAction = makeActionItem(if (compactUi) "生成" else "生成壁纸", true) { generateAndSaveFromCurrentSettings() }
-        refreshAction.background = null
-        refreshAction.setTextColor(Color.BLACK)
-        refreshAction.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        generateAction.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        navGroup.addView(navSettings)
-        navGroup.addView(dividerVertical())
-        navGroup.addView(navPreview)
-        navGroup.addView(dividerVertical())
-        navGroup.addView(refreshAction)
-        navGroup.addView(dividerVertical())
-        navGroup.addView(generateAction)
-
-        changeStateText = TextView(this).apply {
-            text = "状态：初始化"
-            textSize = 13f
-            setPadding(4, 0, 4, 18)
-            setTextColor(Color.DKGRAY)
-        }
+        val navSettings = navItem("壁纸设置", "settings")
+        val navCommon = navItem("通用设置", "common")
+        val navPreview = navItem("预览", "preview")
         updateTopNavState = {
-            val items = listOf("settings" to navSettings, "preview" to navPreview)
-            items.forEach { (key, item) ->
+            listOf("settings" to navSettings, "common" to navCommon, "preview" to navPreview).forEach { (key, view) ->
                 val selected = currentPageKey == key
-                item.setTextColor(if (selected) Color.WHITE else Color.BLACK)
-                item.setBackgroundColor(if (selected) Color.BLACK else Color.TRANSPARENT)
+                view.isSelected = selected
+                view.setTextColor(if (selected) Color.WHITE else Color.BLACK)
+                view.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (selected) Color.BLACK else Color.WHITE)
+                    setStroke(dp(1), if (selected) Color.BLACK else Color.LTGRAY)
+                }
             }
         }
-
+        changeStateText = TextView(this).apply {
+            text = "参数已载入"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+        }
         settingsPage = buildSettingsPage(prefs)
         previewPage = buildPreviewPage()
-        appendUiDebug("setupUi pages built settings=${settingsPage.javaClass.simpleName} preview=${previewPage.javaClass.simpleName}")
-
-        root.addView(navGroup)
+        val actionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(5), dp(12), dp(8)) }
+        fun action(label: String, key: String, primary: Boolean, callback: () -> Unit) {
+            actionBar.addView(Button(this).apply {
+                text = label
+                tag = "action:$key"
+                textSize = 16f
+                isAllCaps = false
+                minHeight = dp(48)
+                setTextColor(if (primary) Color.WHITE else Color.BLACK)
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(if (primary) Color.BLACK else Color.WHITE); setStroke(dp(1), Color.BLACK); cornerRadius = dp(2).toFloat() }
+                setOnClickListener { currentFocus?.clearFocus(); callback() }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        action("刷新预览", "refresh", false) { refreshPreviewData() }
+        action("生成壁纸", "generate", true) { generateAndSaveFromCurrentSettings() }
+        root.addView(nav)
+        root.addView(settingsPage, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(commonSettingsPage, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(previewPage, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(statusText)
         root.addView(changeStateText)
-        root.addView(settingsPage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(previewPage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
+        root.addView(actionBar)
         setContentView(root)
-        showSettingsPage()
+        val page = savedState?.getString("ui_page") ?: uiState.getString("page", "settings") ?: "settings"
+        showUiPage(if (page in setOf("settings", "common", "preview")) page else "settings")
+        val settingsY = savedState?.getInt("ui_wallpaper_y") ?: uiState.getInt("wallpaper_y", 0)
+        val commonY = savedState?.getInt("ui_common_y") ?: uiState.getInt("common_y", 0)
+        wallpaperScroll.post { wallpaperScroll.scrollTo(0, settingsY) }
+        commonScroll.post { commonScroll.scrollTo(0, commonY) }
         isInitializingUi = false
         applySettingsPreview()
         checkForUpdatesIfNeeded(force = false)
         writeDebugLog("setupUi_done")
         startReadingStoreBootstrapIfNeeded()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("ui_page", currentPageKey)
+        outState.putInt("ui_wallpaper_y", wallpaperScroll.scrollY)
+        outState.putInt("ui_common_y", commonScroll.scrollY)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        if (::wallpaperScroll.isInitialized) getSharedPreferences("ui_state", Context.MODE_PRIVATE).edit()
+            .putString("page", currentPageKey).putInt("wallpaper_y", wallpaperScroll.scrollY).putInt("common_y", commonScroll.scrollY).apply()
+        super.onStop()
     }
 
     private fun startReadingStoreBootstrapIfNeeded() {
@@ -670,461 +686,67 @@ class MainActivity : ComponentActivity() {
 
     private fun buildSettingsPage(prefs: android.content.SharedPreferences): View {
         val compactUi = isCompactPhoneUi()
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.WHITE) }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(if (compactUi) 20 else 32, if (compactUi) 28 else 40, if (compactUi) 20 else 32, 80)
+        val ui = com.dmer.neoreaderrecords.ui.InkSettingsLayout(this, compactUi)
+        settingsUi = ui
+        val wallpaperRoot = ui.column()
+        val commonRoot = ui.column()
+        val settingsHeader = ui.column().apply { setPadding(ui.dp(14), ui.dp(6), ui.dp(14), 0) }
+        var pageRoot = wallpaperRoot
+        var root = wallpaperRoot
+        val hiddenHost = ui.column().apply { visibility = View.GONE }
+        val explanationOwners = mutableListOf<Pair<View, View>>()
+        var lastRow: View? = null
+        val sections = linkedMapOf<String, LinearLayout>()
+        fun addSectionTitle(text: String, hint: String? = null): LinearLayout {
+            ui.root = pageRoot
+            root = ui.section(text, hint)
+            ui.root = root
+            sections[text] = root
+            lastRow = null
+            return root
         }
-        val hiddenHost = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-
-        fun inkBorder(stroke: Int = 4): GradientDrawable {
-            return GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.WHITE)
-                setStroke(stroke, Color.BLACK)
-            }
-        }
-
-        fun createDivider(thickness: Int = 4, topMargin: Int = 0, bottomMargin: Int = 24) = View(this).apply {
-            setBackgroundColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thickness).apply {
-                setMargins(0, topMargin, 0, bottomMargin)
-            }
-        }
-
-        fun addSectionTitle(text: String, hint: String? = null) {
-            root.addView(TextView(this).apply {
-                this.text = text
-                textSize = if (compactUi) 22f else 24f
-                setTextColor(Color.BLACK)
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setPadding(0, 48, 0, if (hint == null) 16 else 6)
-            })
-            if (hint != null) {
-                root.addView(TextView(this).apply {
-                    this.text = hint
-                    textSize = if (compactUi) 13f else 14f
-                    setTextColor(Color.DKGRAY)
-                    setPadding(0, 0, 0, 24)
-                })
-            }
-            root.addView(createDivider(4, 0, 32))
-        }
-
         fun addHint(hint: String): TextView {
-            return TextView(this).apply {
-                text = hint
-                textSize = if (compactUi) 12f else 13f
-                setTextColor(Color.DKGRAY)
-                setPadding(0, 0, 0, 16)
-                root.addView(this)
-            }
+            ui.root = root
+            return ui.hint(hint).also { view -> lastRow?.let { explanationOwners += view to it } }
         }
-
-        fun makeCheck(checked: Boolean): CheckBox {
-            return CheckBox(this).apply {
-                isChecked = checked
-                hiddenHost.addView(this)
-            }
+        fun makeCheck(checked: Boolean) = CheckBox(this).apply { isChecked = checked; hiddenHost.addView(this) }
+        fun makeInput(text: String) = EditText(this).apply { setText(text); hiddenHost.addView(this) }
+        fun makeRadioGroup(options: List<Pair<Int, String>>, selectedId: Int, orientation: Int = RadioGroup.VERTICAL) = RadioGroup(this).apply {
+            this.orientation = orientation
+            options.forEach { (key, label) -> addView(RadioButton(context).apply { id = key; text = label }) }
+            check(selectedId)
+            hiddenHost.addView(this)
         }
-
-        fun makeInput(text: String): EditText {
-            return EditText(this).apply {
-                setText(text)
-                hiddenHost.addView(this)
-            }
+        fun selectedId(saved: String, fallback: Int, pairs: List<Pair<Int, String>>, names: List<String>): Int =
+            names.indexOf(saved).takeIf { it >= 0 }?.let { pairs.getOrNull(it)?.first } ?: fallback
+        fun bindToggle(label: String, check: CheckBox): LinearLayout { ui.root = root; return ui.toggle(label, check).also { lastRow = it } }
+        fun bindSegmented(label: String, group: RadioGroup, options: List<Pair<Int, String>>, isVertical: Boolean = false): LinearLayout {
+            ui.root = root
+            return ui.choices(label, group, options, if (options.size > 4) 4 else options.size).also { lastRow = it }
         }
-
-        fun makeRadioGroup(options: List<Pair<Int, String>>, selectedId: Int, orientation: Int = RadioGroup.VERTICAL): RadioGroup {
-            return RadioGroup(this).apply {
-                this.orientation = orientation
-                options.forEach { (id, label) ->
-                    addView(RadioButton(context).apply {
-                        this.id = id
-                        text = label
-                    })
-                }
-                check(selectedId)
-                hiddenHost.addView(this)
-            }
-        }
-
-        fun selectedId(saved: String, fallback: Int, pairs: List<Pair<Int, String>>, names: List<String>): Int {
-            val index = names.indexOf(saved)
-            return if (index >= 0) pairs.getOrNull(index)?.first ?: fallback else fallback
-        }
-
-        fun bindToggle(label: String, check: CheckBox): LinearLayout {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 16, 0, 32)
-            }
-            row.addView(TextView(this).apply {
-                text = label
-                textSize = if (compactUi) 18f else 20f
-                setTextColor(Color.BLACK)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val box = LinearLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(64, 64)
-                setPadding(12, 12, 12, 12)
-                background = inkBorder(4)
-            }
-            val inner = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-            fun render() { inner.setBackgroundColor(if (check.isChecked) Color.BLACK else Color.TRANSPARENT) }
-            render()
-            box.addView(inner)
-            row.addView(box)
-            row.setOnClickListener {
-                check.isChecked = !check.isChecked
-                render()
-            }
-            root.addView(row)
-            return row
-        }
-
-        fun bindSegmented(
-            label: String,
-            group: RadioGroup,
-            options: List<Pair<Int, String>>,
-            isVertical: Boolean = false
-        ): LinearLayout {
-            val wrap = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, 0, 0)
-            }
-            wrap.addView(TextView(this).apply {
-                text = label
-                textSize = if (compactUi) 18f else 20f
-                setTextColor(Color.BLACK)
-                setPadding(0, 16, 0, 16)
-            })
-            val allViews = mutableListOf<Pair<Int, TextView>>()
-            fun render() {
-                allViews.forEach { (id, tv) ->
-                    val selected = group.checkedRadioButtonId == id
-                    tv.setBackgroundColor(if (selected) Color.BLACK else Color.TRANSPARENT)
-                    tv.setTextColor(if (selected) Color.WHITE else Color.BLACK)
-                }
-            }
-            if (isVertical) {
-                val segmented = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = inkBorder(4)
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(0, 0, 0, 32)
-                    }
-                }
-                options.forEachIndexed { index, (id, text) ->
-                    val tv = TextView(this).apply {
-                        this.text = text
-                        textSize = if (compactUi) {
-                            if (text.contains("\n")) 14f else 16f
-                        } else if (text.contains("\n")) 16f else 18f
-                        setTypeface(Typeface.DEFAULT_BOLD)
-                        setLineSpacing(4f, 1.0f)
-                        setPadding(32, 24, 32, 24)
-                        setOnClickListener {
-                            group.check(id)
-                            render()
-                        }
-                    }
-                    allViews.add(id to tv)
-                    segmented.addView(tv)
-                    if (index < options.size - 1) {
-                        segmented.addView(View(this).apply {
-                            setBackgroundColor(Color.BLACK)
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4)
-                        })
-                    }
-                }
-                wrap.addView(segmented)
-            } else {
-                val segmented = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = inkBorder(4)
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(0, 0, 0, 32)
-                    }
-                }
-                val rowSize = if (compactUi) 2 else 3
-                val rows = options.chunked(rowSize)
-                rows.forEachIndexed { rowIndex, rowOptions ->
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    }
-                    rowOptions.forEachIndexed { colIndex, (id, text) ->
-                        val tv = TextView(this).apply {
-                            this.text = text
-                            textSize = if (compactUi) {
-                                if (text.contains("\n")) 12f else 15f
-                            } else if (text.contains("\n")) 13f else 16f
-                            setTypeface(Typeface.DEFAULT_BOLD)
-                            gravity = Gravity.CENTER
-                            setLineSpacing(4f, 1.0f)
-                            setPadding(12, 20, 12, 20)
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            setOnClickListener {
-                                group.check(id)
-                                render()
-                            }
-                        }
-                        allViews.add(id to tv)
-                        row.addView(tv)
-                        if (colIndex < rowOptions.size - 1) {
-                            row.addView(View(this).apply {
-                                setBackgroundColor(Color.BLACK)
-                                layoutParams = LinearLayout.LayoutParams(4, ViewGroup.LayoutParams.MATCH_PARENT)
-                            })
-                        }
-                    }
-                    while (rowOptions.size < rowSize && row.childCount < rowSize * 2 - 1) {
-                        row.addView(View(this).apply {
-                            setBackgroundColor(Color.BLACK)
-                            layoutParams = LinearLayout.LayoutParams(4, ViewGroup.LayoutParams.MATCH_PARENT)
-                        })
-                        row.addView(View(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        })
-                    }
-                    segmented.addView(row)
-                    if (rowIndex < rows.size - 1) {
-                        segmented.addView(View(this).apply {
-                            setBackgroundColor(Color.BLACK)
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4)
-                        })
-                    }
-                }
-                wrap.addView(segmented)
-            }
-            render()
-            root.addView(wrap)
-            return wrap
-        }
-
-        fun bindSlider(label: String, target: EditText, min: Int, max: Int): LinearLayout {
-            val wrap = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 16, 0, 32)
-            }
-            val headerRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            headerRow.addView(TextView(this).apply {
-                text = label
-                textSize = 20f
-                setTextColor(Color.BLACK)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val valueText = TextView(this).apply {
-                textSize = 24f
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(Color.BLACK)
-            }
-            var bar: SeekBar? = null
-            fun setValue(v: Int, fromSeek: Boolean = false) {
-                val next = v.coerceIn(min, max)
-                valueText.text = next.toString()
-                if (target.text.toString() != next.toString()) {
-                    target.setText(next.toString())
-                    target.setSelection(target.text.length)
-                }
-                if (!fromSeek) bar?.progress = next - min
-            }
-            headerRow.addView(valueText)
-            wrap.addView(headerRow)
-            val initial = target.text.toString().trim().toIntOrNull()?.coerceIn(min, max) ?: min
-            bar = SeekBar(this).apply {
-                this.max = max - min
-                progress = initial - min
-                setPadding(0, 32, 0, 32)
-                progressDrawable?.setTint(Color.BLACK)
-                thumb?.setTint(Color.BLACK)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) setValue(progress + min, fromSeek = true)
-                        else valueText.text = (progress + min).toString()
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-            }
-            setValue(initial)
-            target.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    val v = s?.toString()?.trim()?.toIntOrNull()?.coerceIn(min, max) ?: min
-                    valueText.text = v.toString()
-                    if (bar?.progress != v - min) bar?.progress = v - min
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            bar?.let { wrap.addView(it) }
-            root.addView(wrap)
-            return wrap
-        }
-
-        fun openTextEditDialog(title: String, target: EditText, numericOnly: Boolean = false, maxDigits: Int? = null) {
-            val edit = EditText(this).apply {
-                setText(target.text.toString())
-                setSelection(text.length)
-                textSize = 20f
-                if (numericOnly) inputType = InputType.TYPE_CLASS_NUMBER
-            }
-            AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(edit)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定") { _, _ ->
-                    val raw = edit.text.toString()
-                    val next = if (numericOnly) raw.filter { it.isDigit() }.let { v -> maxDigits?.let { v.take(it) } ?: v } else raw
-                    target.setText(next)
-                    target.setSelection(target.text.length)
-                }
-                .show()
-        }
-
-        fun bindInputRow(label: String, valueProvider: () -> String, onClick: (() -> Unit)? = null): Pair<LinearLayout, TextView> {
-            val box = LinearLayout(this).apply {
-                orientation = if (compactUi) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                gravity = if (compactUi) Gravity.START else Gravity.CENTER_VERTICAL
-                setPadding(if (compactUi) 24 else 32, if (compactUi) 26 else 40, if (compactUi) 24 else 32, if (compactUi) 26 else 40)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 16, 0, 32)
-                }
-                background = inkBorder(4)
-                setOnClickListener { onClick?.invoke() }
-            }
-            box.addView(TextView(this).apply {
-                text = compactSettingLabel(label)
-                textSize = if (compactUi) 18f else 20f
-                setTextColor(Color.BLACK)
-                layoutParams = if (compactUi) {
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                } else {
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-            })
-            val value = TextView(this).apply {
-                text = valueProvider()
-                textSize = if (compactUi) 18f else 20f
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(Color.BLACK)
-                maxLines = if (compactUi) 3 else 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                gravity = if (compactUi) Gravity.START else Gravity.END
-                layoutParams = if (compactUi) {
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(0, 10, 0, 0)
-                    }
-                } else {
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-            }
-            box.addView(value)
-            root.addView(box)
-            return box to value
-        }
-
+        fun bindSlider(label: String, target: EditText, min: Int, max: Int): LinearLayout { ui.root = root; return ui.number(label, target, min, max).also { lastRow = it } }
         fun bindEditRow(label: String, target: EditText, numericOnly: Boolean = false, maxDigits: Int? = null): LinearLayout {
-            val (row, value) = bindInputRow(label, { target.text.toString().ifBlank { "点击设置" } }) {
-                openTextEditDialog(label, target, numericOnly, maxDigits)
-            }
-            target.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    value.text = target.text.toString().ifBlank { "点击设置" }
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            return row
+            ui.root = root
+            return ui.edit(label, target, numericOnly, maxDigits).also { lastRow = it }
         }
-
         fun bindSecretEditRow(label: String, target: EditText): LinearLayout {
-            fun masked(): String = WeReadClient.maskKey(target.text.toString()) + " ▼"
-            val (row, value) = bindInputRow(label, { masked() }) {
-                openTextEditDialog(label, target)
-            }
-            target.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    value.text = masked()
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            return row
+            ui.root = root
+            return ui.secret(label, target) { WeReadClient.maskKey(target.text.toString()) + " ▼" }.also { lastRow = it }
         }
-
-        fun bindSpinnerRow(label: String, spinner: Spinner): LinearLayout {
-            lateinit var value: TextView
-            val (row, valueView) = bindInputRow(label, {
-                fontLabel(spinner.selectedItem?.toString() ?: "") + " ▼"
-            }) {
-                val labels = systemFonts.map { fontLabel(it) }.toTypedArray()
-                AlertDialog.Builder(this)
-                    .setTitle(label)
-                    .setItems(labels) { _, which ->
-                        spinner.setSelection(which)
-                        value.text = "${labels[which]} ▼"
-                    }
-                    .show()
-            }
-            value = valueView
-            return row
+        fun bindInputRow(label: String, valueProvider: () -> String, onClick: (() -> Unit)? = null): Pair<LinearLayout, TextView> {
+            ui.root = root
+            return ui.inputRow(label, valueProvider) { onClick?.invoke() }.also { lastRow = it.first }
         }
-
-        fun bindRadioChoiceRow(label: String, group: RadioGroup, options: List<Pair<Int, String>>): LinearLayout {
-            fun optionText(id: Int): String {
-                return (options.firstOrNull { it.first == id }?.second ?: options.first().second)
-                    .replace('\n', ' ')
-            }
-
-            lateinit var value: TextView
-            val (row, valueView) = bindInputRow(label, { optionText(group.checkedRadioButtonId) + " ▼" }) {
-                val labels = options.map { it.second.replace('\n', ' ') }.toTypedArray()
-                AlertDialog.Builder(this)
-                    .setTitle(label)
-                    .setItems(labels) { _, which ->
-                        group.check(options[which].first)
-                        value.text = "${labels[which]} ▼"
-                        if (!isInitializingUi) applySettingsPreview()
-                    }
-                    .show()
-            }
-            value = valueView
-            return row
+        fun bindRadioChoiceRow(label: String, group: RadioGroup, options: List<Pair<Int, String>>): LinearLayout =
+            bindInputRow(label, { options.firstOrNull { it.first == group.checkedRadioButtonId }?.second?.replace('\n', ' ') ?: "" }) {
+                AlertDialog.Builder(this).setTitle(label).setItems(options.map { it.second.replace('\n', ' ') }.toTypedArray()) { _, which -> group.check(options[which].first); ui.refresh() }.show()
+            }.first
+        fun bindSpinnerRow(label: String, spinner: Spinner): LinearLayout { ui.root = root; return ui.spinner(label, spinner).also { lastRow = it } }
+        fun buildFontSpinner(savedKey: String, fallback: String) = Spinner(this).apply {
+            adapter = buildFontAdapter(systemFonts)
+            setSelection(findSpinnerIndexBySpec(prefs.getString(savedKey, fallback) ?: fallback))
+            hiddenHost.addView(this)
         }
-
-        fun buildFontSpinner(savedKey: String, fallback: String): Spinner {
-            return Spinner(this).apply {
-                adapter = buildFontAdapter(systemFonts)
-                val saved = prefs.getString(savedKey, fallback) ?: fallback
-                setSelection(findSpinnerIndexBySpec(saved))
-                hiddenHost.addView(this)
-            }
-        }
-
-        root.addView(TextView(this).apply {
-            text = "阅读壁纸设置"
-            textSize = 28f
-            setTextColor(Color.BLACK)
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setPadding(0, 0, 0, 8)
-        })
-        root.addView(TextView(this).apply {
-            text = "提示：少数情况下，锁屏时系统可能还没读取到刚生成的壁纸，通常下一次锁屏会显示最新结果。"
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 0, 0, 40)
-        })
 
         val periodOptions = listOf(4000 to "当天\n只看今天", 4006 to "昨天\n只看昨日", 4001 to "本周\n周视图", 4002 to "上周\n回看上周", 4007 to "本月\n自然月历", 4003 to "最近7天\n滚动7天", 4004 to "最近30天\n月度概览", 4005 to "自定义起止\n手动选日期")
         val periodNames = listOf(PeriodMode.TODAY.name, PeriodMode.YESTERDAY.name, PeriodMode.THIS_WEEK.name, PeriodMode.LAST_WEEK.name, PeriodMode.THIS_MONTH.name, PeriodMode.LAST_7_DAYS.name, PeriodMode.LAST_30_DAYS.name, PeriodMode.CUSTOM.name)
@@ -1356,36 +978,56 @@ class MainActivity : ComponentActivity() {
         titleFontSpinner = buildFontSpinner("title_font", "SERIF_BOLD")
         bodyFontSpinner = buildFontSpinner("body_font", "MONO")
 
-        root.addView(hiddenHost)
-
-        addSectionTitle("数据与统计", "周期、数据来源、设备尺寸与时长单位")
-        root.addView(Button(this).apply {
-            text = "KOReader 读取诊断（实验）"
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, com.dmer.neoreaderrecords.koreader.KOReaderDiagnosticsActivity::class.java))
-            }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pageRoot = commonRoot
+        addSectionTitle("阅读数据", "记录积累与历史数据维护")
         bindToggle("启用阅读数据落库", readingDataStoreCheck)
         addHint("说明：默认关闭以降低低性能墨水屏设备的历史扫描、封面缓存和数据库写入开销。开启后会在启动、解锁或定时任务中维护 Neo 与微信读书日级记录，供微信/混合月历持续积累历史；关闭不会删除已有数据，Neo和KOReader仍直接读取本地数据；微信月历的日级书单只能手动使用已有缓存，自动微信/混合月历任务会保留现有壁纸。")
+        addSectionTitle("设备与输出", "输出尺寸沿用现有配置")
         val booxDevicePresetRow = bindRadioChoiceRow("阅读器尺寸预设", booxDevicePresetGroup, booxDevicePresetOptions)
         appendUiDebug("buildSettingsPage added booxDevicePresetRow rootChildCount=${root.childCount} rowChildren=${booxDevicePresetRow.childCount}")
         addHint("说明：首次会根据本机型号自动匹配；匹配不到时默认 Leaf5。这个选项会影响预览和生成壁纸的图片分辨率。")
         val customWidthRow = bindEditRow("自定义宽度(px)", customWallpaperWidthInput, numericOnly = true, maxDigits = 4)
         val customHeightRow = bindEditRow("自定义高度(px)", customWallpaperHeightInput, numericOnly = true, maxDigits = 4)
         addHint("说明：只有选择“自定义分辨率”时生效。请填写最终壁纸图片的宽和高，例如 P6 Pro 竖屏常用 824 x 1648。")
+        pageRoot = wallpaperRoot
+        val contentSection = addSectionTitle("内容与模板")
         val periodSegment = bindSegmented("统计周期", periodGroup, periodOptions, isVertical = false)
         val periodHint = addHint("说明：选择账单统计哪一段时间；自定义模式会显示起止日期选择。月历封面墙复用这个周期：选择“本月”时显示当前自然月；选择“最近30天”或其它周期时，会显示该周期结束日期所在月份的月历。")
         val originalPeriodHint = periodHint.text
-        val sourceSegment = bindSegmented("数据来源", sourceGroup, sourceOptions, isVertical = true)
+        val sourceSegment = bindSegmented("", sourceGroup, sourceOptions, isVertical = false)
+        (sourceSegment.parent as ViewGroup).removeView(sourceSegment)
+        settingsHeader.addView(sourceSegment)
+        pageRoot = commonRoot
+        addSectionTitle("KOReader与来源说明")
+        root.addView(Button(this).apply {
+            text = "KOReader 读取诊断（实验）"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, com.dmer.neoreaderrecords.koreader.KOReaderDiagnosticsActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         koreaderPathInput = makeInput(com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this))
         val koreaderPathRow = bindEditRow("KOReader 统计库路径", koreaderPathInput)
         val koreaderHint = addHint("KOReader：支持统计壁纸和月历，可手动或自动刷新。熄屏后稍等落盘再读取，亮屏/解锁补读新内容；数据不变不重复写图，源库忙或读取失败时保留旧图。进度和在读/读完/搁置标记按书籍身份核对，100%不会自动当作读完。支持自定义图片和EPUB封面，缺图占位、状态无法确认时未知。可参与混合来源，独立模式不依赖App落库；不读取KOReader摘录。自动时钟独立保存，不影响其它来源的刷新间隔。")
         val sourceHint = addHint("说明：Neo 阅读器读取文石本地数据库；微信读书需要联网。混合来源合计Neo、微信与可读取的KOReader时长，书单统一排序；KOReader同名书按来源单独展示，月历K表示KOReader、M表示多来源，封面按最近阅读时间选择。KOReader统计库不存在时仍使用Neo和微信；已有库读取失败时保留旧图，请退出KOReader书籍后重试。混合来源包含联网数据，因此自动模式下不会在熄屏瞬间请求网络，而是在解锁后刷新，通常下一次锁屏看到新图；如果微信读书读取失败，会继续使用本地数据。")
-        val wallpaperModeSegment = bindSegmented("壁纸类型", wallpaperModeGroup, wallpaperOptions, isVertical = true)
+        pageRoot = wallpaperRoot
+        root = contentSection
+        ui.root = root
+        val wallpaperModeSegment = ui.choices("", listOf(1201 to "统计", 1202 to "封面", 1204 to "月历", 1205 to "拼贴"),
+            { if (wallpaperModeGroup.checkedRadioButtonId == 1203) 1202 else wallpaperModeGroup.checkedRadioButtonId },
+            { wallpaperModeGroup.check(if (it == 1202) lastCoverMode else it) })
+        (wallpaperModeSegment.parent as ViewGroup).removeView(wallpaperModeSegment)
+        settingsHeader.addView(wallpaperModeSegment, 0)
+        val coverStrategySegment = bindSegmented("封面生成策略", wallpaperModeGroup, wallpaperOptions.filter { it.first == 1202 || it.first == 1203 })
+        val fallbackEditButton = Button(this).apply {
+            text = "编辑回退账单设置"
+            setOnClickListener { editingCoverFallback = !editingCoverFallback; refreshSettingsVisibility?.invoke() }
+        }
+        root.addView(fallbackEditButton)
         val wallpaperModeHint = addHint("说明：统计壁纸生成阅读账单；当前阅读封面会按所选数据来源取最近书籍封面，Neo 阅读器只读本地封面，微信读书会联网获取并缓存封面；自动封面优先会先尝试封面，失败时回退到账单；月历封面墙按所选来源读取数据，Neo 使用本地阅读事件，微信读书使用精确每日总时长和快照差分确认的日级书籍。提示：Neo 封面依赖 NeoReader 自身写入本地元数据，通常退出当前书籍后再锁屏更容易刷新；微信数据在解锁后生成，通常下一次锁屏显示最新结果。")
         val collageCountSlider = bindSlider("封面数量（拼贴密度）", collageCountInput,
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MIN_COUNT, com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MAX_COUNT)
         val collageCountHint = addHint("默认20本，可选1～60本。数量越少书名越大，数量越多排布越密。按所选周期内最近阅读优先，缺封面自动顺延补齐；不足时按实际数量生成。仅用于封面拼贴，独立保存。")
+        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可在“自动刷新”中设置触发方式。")
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
         val statsTemplateHint = addHint("说明：阅读账单显示时长、进度和图表；摘录菜单显示主厨、价格和账单合计；读书菜单显示品类、厨师、每本书备注/摘录，不显示价格，继续支持图表和条码。")
         val bookNoteModeSegment = bindSegmented("书单备注来源", bookNoteModeGroup, bookNoteModeOptions, isVertical = true)
@@ -1404,11 +1046,9 @@ class MainActivity : ComponentActivity() {
             val input = makeInput(keyNote ?: (savedNotePrefs.getString("book_note_$i", "") ?: ""))
             bookNoteInputs.add(input)
             val row = bindEditRow("NO.${(i + 1).toString().padStart(2, '0')} 备注", input, numericOnly = false, maxDigits = null)
-            (row.getChildAt(1) as? TextView)?.text = input.text.toString().ifBlank { titleForHint ?: "点击填写" }
+            (row.getChildAt(1) as? EditText)?.hint = titleForHint ?: "填写备注"
             bookNoteRows += row
         }
-        val excerptSourceSegment = bindSegmented("微信摘录策略", excerptSourceModeGroup, excerptSourceOptions, isVertical = true)
-        val excerptSourceHint = addHint("说明：仅我的内容=个人批注和个人划线；热门补充=个人内容为空时才用热门划线；只看热门=不显示个人内容；有啥显示啥=个人优先，其次热门。")
         val calendarTemplateSegment = bindSegmented("月历模板", calendarTemplateGroup, calendarTemplateOptions, isVertical = true)
         val calendarTemplateHint = addHint("说明：经典封面墙会堆叠多本封面；圆角卡片只显示当天排序第一本书，优先保证格子整齐和小屏可读。")
         val calendarFeatureBookRuleSegment = bindSegmented("月历主书", calendarFeatureBookRuleGroup, calendarFeatureBookRuleOptions, isVertical = true)
@@ -1428,8 +1068,7 @@ class MainActivity : ComponentActivity() {
         val weekEndRow = bindInputRow("选择结束日期", { selectedWeekEndYmd.ifBlank { currentWeekEndYmd() } }) { openWeekEndDatePicker() }.first
         weekEndText = weekEndRow.getChildAt(1) as TextView
 
-        val collageDetailsStart = root.childCount
-        addSectionTitle("书单筛选", "控制展示书目与统计阈值")
+        val filtersSection = addSectionTitle("书单筛选", "控制展示书目与统计阈值")
         val includeUnreadRow = bindToggle("最近阅读包含未读（readingStatus=0）", includeUnreadCheck)
         addHint("说明：关闭后会尽量排除只进过书库但没真正开始读的书。")
         val readingFilterSegment = bindSegmented("书单筛选（状态）", readingFilterGroup, readingFilterOptions, isVertical = false)
@@ -1440,7 +1079,7 @@ class MainActivity : ComponentActivity() {
         val minDurationSlider = bindSlider("最小时长阈值（分钟，作用于“按阅读时长事件”）", minDurationInput, 0, 240)
         addHint("说明：小于这个时长的阅读事件会被忽略，可过滤误打开。")
 
-        addSectionTitle("排版与字体", "标题、字号、进度与字体")
+        val typographySection = addSectionTitle("排版与字体", "字体选择由统计与月历共用；账单字号只影响统计")
         val titleRow = bindEditRow("账单标题", titleInput)
         addHint("说明：会显示在壁纸右上角，例如“阅读账单”或“留台单”。")
         val titleSizeSlider = bindSlider("标题字号", titleSizeInput, 24, 120)
@@ -1459,6 +1098,8 @@ class MainActivity : ComponentActivity() {
         addHint("说明：打开后会在每本书的状态后追加“时长”；Neo 阅读器按本地阅读事件统计，微信读书按接口返回的阅读时长显示。")
         val titleFontRow = bindSpinnerRow("标题字体（系统字体）", titleFontSpinner)
         val bodyFontRow = bindSpinnerRow("正文字体（系统字体）", bodyFontSpinner)
+        pageRoot = commonRoot
+        addSectionTitle("字体资源", "保留系统字体与自选字体目录")
         pickFontDirBtn = Button(this).apply {
             visibility = View.GONE
             setOnClickListener { pickFontTreeLauncher.launch(null) }
@@ -1476,7 +1117,8 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(fontScanText)
 
-        addSectionTitle("图表", "图形样式与坐标设置")
+        pageRoot = wallpaperRoot
+        val chartSection = addSectionTitle("图表", "图形样式与坐标设置")
         val chartToggleRow = bindToggle("显示下方周曲线图", showChartCheck)
         addHint("说明：打开后能看到时间分布；如果书单或备注太多，可关闭节省空间。")
         val chartStyleSegment = bindSegmented("图表样式", chartStyleGroup, chartStyleOptions, isVertical = false)
@@ -1486,7 +1128,7 @@ class MainActivity : ComponentActivity() {
         val yAxisFixedSlider = bindSlider("Y轴固定最大值(分钟)", yAxisMaxInput, 1, 2000)
         addHint("说明：固定值越大，柱子/曲线越矮；用于不同周期之间保持同一比例。")
 
-        addSectionTitle("底部备注与条码", "备注文本与装饰条码参数")
+        val footerSection = addSectionTitle("底部备注与条码", "备注文本与装饰条码参数")
         val footerSegment = bindSegmented("底部备注/条码", footerModeGroup, footerOptions, isVertical = true)
         val noteRow = bindEditRow("备注文本 / 条码内容", noteInput)
         addHint("说明：备注会显示在底部；条码只是装饰风格，不保证所有扫码软件都能识别。条码现在和备注解耦，即使备注为空也会按账单内容生成装饰条码。")
@@ -1496,7 +1138,7 @@ class MainActivity : ComponentActivity() {
         val barcodeWidthSegment = bindSegmented("条码粗细强度", barcodeWidthGroup, barcodeWidthOptions, isVertical = false)
         val barcodeGapSegment = bindSegmented("条码留白密度", barcodeGapGroup, barcodeGapOptions, isVertical = false)
 
-        val collageDetailsEnd = root.childCount
+        pageRoot = commonRoot
         addSectionTitle("自动刷新", "默认自动模式，可切换定时或熄屏触发")
         val autoToggleRow = bindToggle("启用自动刷新与自动覆盖保存", autoRefreshCheck)
         addHint("说明：开启后 App 会按自动模式覆盖保存同一张壁纸图片。")
@@ -1529,8 +1171,6 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { BackgroundExecutionDiagnostics.show(this@MainActivity) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
-        val collageHiddenViews = (collageDetailsStart until collageDetailsEnd).map(root::getChildAt)
-        val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可在“自动刷新”中设置触发方式。")
         addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
@@ -1592,9 +1232,11 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
         addHint("当前书识别：微信读书封面按 /shelf/sync 中 readUpdateTime 最新的书籍判断，不是直接读取微信读书正在显示的前台页面。刚切换书籍时微信同步可能有延迟，通常下一次解锁或手动刷新后会更新。")
         addHint("说明：连接和最近封面会调用 /shelf/sync；统计壁纸会调用 /readdata/detail；封面会缓存到 App 私有目录。选择“数据来源=微信读书”后，手动预览/生成会立即联网；自动模式下不在熄屏时联网，而是在解锁后预热刷新，网络未恢复会短间隔重试，成功后覆盖保存到 Pictures/NeoReader/neoreader_wallpaper.png。Key 只保存在本机 App 配置中，日志只记录脱敏后的 Key。")
+        val excerptSourceSegment = bindSegmented("微信摘录策略", excerptSourceModeGroup, excerptSourceOptions, isVertical = true)
+        val excerptSourceHint = addHint("说明：仅我的内容=个人批注和个人划线；热门补充=个人内容为空时才用热门划线；只看热门=不显示个人内容；有啥显示啥=个人优先，其次热门。")
         renderWeReadState(WeReadClient.cachedState(this))
 
-        addSectionTitle("存储权限与日志", "用于保存壁纸、导出诊断包和读取可见公共目录")
+        addSectionTitle("壁纸保存与权限", "用于保存壁纸、导出诊断包和读取可见公共目录")
         val storagePermissionText = TextView(this).apply {
             text = storagePermissionSummary()
             textSize = if (compactUi) 12f else 13f
@@ -1688,95 +1330,118 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(contactButtons)
 
+        // Move the original action views, with their listeners intact, into their actual categories.
+        fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        fun move(view: View, destination: LinearLayout) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            destination.addView(view)
+        }
+        val originalCommonViews = descendants(commonRoot)
+        pageRoot = commonRoot
+        val diagnosticsSection = addSectionTitle("详细测试与诊断", "保留全部读取、封面与账单测试入口")
+        move(wereadStatsModeSegment, diagnosticsSection)
+        val diagnosticLabels = setOf("KOReader 读取诊断（实验）", "读取统计测试", "缓存最近封面测试", "预览微信账单测试", "生成微信账单测试", "导出诊断包")
+        originalCommonViews.filterIsInstance<Button>().filter { it.text.toString() in diagnosticLabels }.forEach { move(it, diagnosticsSection) }
+        val dataSection = sections.getValue("阅读数据")
+        originalCommonViews.filterIsInstance<Button>().filter { it.text.toString() in setOf("清理所有封面缓存", "管理阅读记录") }.forEach { move(it, dataSection) }
+        originalCommonViews.filterIsInstance<TextView>().firstOrNull { it.text.startsWith("说明：可分页查看并删除") }?.let { move(it, dataSection) }
+        listOf("微信读书", "KOReader与来源说明", "自动刷新", "设备与输出", "壁纸保存与权限", "字体资源", "阅读数据", "详细测试与诊断", "版本与更新", "联系开发者").forEach { title ->
+            sections[title]?.let { move(it, commonRoot) }
+        }
+        descendants(commonRoot).filterIsInstance<Button>().filter { it.tag?.toString()?.startsWith("choice:") != true }.forEach { button ->
+            button.textSize = 16f
+            button.isAllCaps = false
+            button.minHeight = ui.dp(44)
+            button.minimumHeight = ui.dp(44)
+            button.setTextColor(Color.BLACK)
+            button.background = ui.border()
+        }
+
         statusText = TextView(this).apply {
-            text = "设置后点击按钮生成。"
-            textSize = 16f
-            setTextColor(Color.BLACK)
-            setPadding(0, 16, 0, 0)
-            root.addView(this)
+            text = "设置后点击刷新预览或生成壁纸。"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
+            setOnClickListener { AlertDialog.Builder(this@MainActivity).setTitle("生成详情").setMessage(text).setPositiveButton("知道了", null).show() }
         }
 
+        fun visible(view: View, show: Boolean) { view.visibility = if (show) View.VISIBLE else View.GONE }
         fun updateConditionalVisibility() {
-            val collage = wallpaperModeGroup.checkedRadioButtonId == 1205
-            listOf(collageHint, collageCountSlider, collageCountHint).forEach { it.visibility = if (collage) View.VISIBLE else View.GONE }
-            periodHint.text = if (collage) "说明：按所选完整周期收集已有来源可确认的阅读／打开记录，同一本书跨天只放一次。微信读书使用已有日级记录和可确认的书架阅读时间，不能还原的历史不会用月排行补齐。" else originalPeriodHint
-            listOf(sourceHint, wallpaperModeHint, timeUnitSegment, timeUnitHint).forEach { it.visibility = if (collage) View.GONE else View.VISIBLE }
-            if (!collage) collageHiddenViews.forEach { it.visibility = View.VISIBLE }
-            val customPeriod = periodGroup.checkedRadioButtonId == 4005
-            weekStartRow.visibility = if (customPeriod) View.VISIBLE else View.GONE
-            weekEndRow.visibility = if (customPeriod) View.VISIBLE else View.GONE
-            val customSize = booxPresetKeyByRadioId(booxDevicePresetGroup.checkedRadioButtonId) == BooxDevicePresets.CUSTOM_KEY
-            customWidthRow.visibility = if (customSize) View.VISIBLE else View.GONE
-            customHeightRow.visibility = if (customSize) View.VISIBLE else View.GONE
-
             val koReader = sourceGroup.checkedRadioButtonId == 1006
-            koreaderPathRow.visibility = if (koReader || sourceGroup.checkedRadioButtonId == 1005) View.VISIBLE else View.GONE
-            koreaderHint.visibility = if (koReader && !collage) View.VISIBLE else View.GONE
-            includeUnreadRow.visibility = if (koReader) View.GONE else View.VISIBLE
-            readingFilterSegment.visibility = if (koReader) View.GONE else View.VISIBLE
-            koreaderFilterSegment.visibility = if (koReader) View.VISIBLE else View.GONE
-            koreaderFilterHint.visibility = if (koReader) View.VISIBLE else View.GONE
-            minDurationSlider.visibility = if (koReader) View.GONE else View.VISIBLE
-            fun restrictKOReaderModes(view: View) {
-                if (view is TextView && wallpaperOptions.any { it.first in listOf(1202, 1203) && it.second == view.text.toString() }) {
-                    view.visibility = if (koReader) View.GONE else View.VISIBLE
-                }
-                if (view is ViewGroup) for (i in 0 until view.childCount) restrictKOReaderModes(view.getChildAt(i))
-            }
-            restrictKOReaderModes(wallpaperModeSegment)
             if (koReader && wallpaperModeGroup.checkedRadioButtonId in listOf(1202, 1203)) {
-                // 这些单选框使用运行时ID，直接选中已有控件，不把数字当作资源ID传入。
-                for (i in 0 until wallpaperModeGroup.childCount) {
-                    val radio = wallpaperModeGroup.getChildAt(i) as? RadioButton ?: continue
-                    if (radio.id == 1201) radio.isChecked = true
-                }
+                wallpaperModeGroup.check(1201)
             }
-            val coverOptsVisible = wallpaperModeGroup.checkedRadioButtonId == 1202 || wallpaperModeGroup.checkedRadioButtonId == 1203
-            coverFitSegment.visibility = if (coverOptsVisible) View.VISIBLE else View.GONE
-            val statsVisible = wallpaperModeGroup.checkedRadioButtonId == 1201
-            statsTemplateSegment.visibility = if (statsVisible) View.VISIBLE else View.GONE
-            statsTemplateHint.visibility = if (statsVisible) View.VISIBLE else View.GONE
-            val noteTemplateVisible = statsVisible && (statsTemplateGroup.checkedRadioButtonId == 1242 || statsTemplateGroup.checkedRadioButtonId == 1243)
-            bookNoteModeSegment.visibility = if (noteTemplateVisible) View.VISIBLE else View.GONE
-            bookNoteModeHint.visibility = if (noteTemplateVisible) View.VISIBLE else View.GONE
-            excerptSourceSegment.visibility = if (noteTemplateVisible) View.VISIBLE else View.GONE
-            excerptSourceHint.visibility = if (noteTemplateVisible) View.VISIBLE else View.GONE
-            bookNoteRows.forEach { it.visibility = if (noteTemplateVisible && bookNoteModeGroup.checkedRadioButtonId != 3201) View.VISIBLE else View.GONE }
-            val calendarVisible = wallpaperModeGroup.checkedRadioButtonId == 1204
-            calendarTemplateSegment.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-            calendarTemplateHint.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-            val roundedCalendar = calendarVisible && calendarTemplateGroup.checkedRadioButtonId == 1232
-            calendarFeatureBookRuleSegment.visibility = if (roundedCalendar) View.VISIBLE else View.GONE
-            calendarFeatureBookRuleHint.visibility = if (roundedCalendar) View.VISIBLE else View.GONE
-            calendarStackOrderSegment.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-            calendarStackOrderHint.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-
-            serialCustomRow.visibility = if (serialModeGroup.checkedRadioButtonId == 2013) View.VISIBLE else View.GONE
-
-            val showChart = showChartCheck.isChecked
-            chartStyleSegment.visibility = if (showChart) View.VISIBLE else View.GONE
-            chartRuleHint.visibility = if (showChart) View.VISIBLE else View.GONE
-            peakLabelRow.visibility = if (showChart) View.VISIBLE else View.GONE
-            yAxisSegment.visibility = if (showChart) View.VISIBLE else View.GONE
-            yAxisFixedSlider.visibility = if (showChart && yAxisModeGroup.checkedRadioButtonId == 7102) View.VISIBLE else View.GONE
-
+            val mode = when (wallpaperModeGroup.checkedRadioButtonId) { 1202 -> "COVER"; 1203 -> "AUTO_COVER"; 1204 -> "CALENDAR"; 1205 -> "COLLAGE"; else -> "STATS" }
+            if (mode == "COVER" || mode == "AUTO_COVER") lastCoverMode = wallpaperModeGroup.checkedRadioButtonId
+            if (mode != "AUTO_COVER") editingCoverFallback = false
+            val source = when (sourceGroup.checkedRadioButtonId) { 1004 -> "WEREAD"; 1005 -> "MIXED"; 1006 -> "KOREADER"; else -> "DURATION" }
+            val template = when (statsTemplateGroup.checkedRadioButtonId) { 1242 -> "EXCERPT_MENU"; 1243 -> "READING_MENU"; else -> "RECEIPT" }
+            val policy = com.dmer.neoreaderrecords.ui.WallpaperUiPolicy.sections(mode, source, template, if (calendarTemplateGroup.checkedRadioButtonId == 1232) "ROUNDED_CARD" else "CLASSIC", editingCoverFallback)
+            (contentSection.getChildAt(1) as? TextView)?.text = when { policy.collage -> "封面收集"; policy.calendar -> "月历设置"; policy.cover -> "封面设置"; else -> "内容与模板" }
+            (periodSegment.getChildAt(0) as? TextView)?.text = when { policy.collage -> "收集周期"; policy.calendar -> "显示范围"; else -> "统计周期" }
+            (typographySection.getChildAt(1) as? TextView)?.text = if (policy.calendar) "字体" else "排版与字体"
+            visible(periodSegment, policy.range)
+            periodHint.text = when {
+                policy.collage -> "按所选完整周期收集可确认的阅读／打开记录，同一本书跨天只放一次；无法还原的历史不会用月排行补齐。"
+                policy.calendar -> "月历沿用现有周期规则：本月显示自然月，最近30天显示滚动范围，其它周期使用结束日期所在月份。"
+                else -> originalPeriodHint
+            }
+            visible(weekStartRow, policy.range && periodGroup.checkedRadioButtonId == 4005)
+            visible(weekEndRow, policy.range && periodGroup.checkedRadioButtonId == 4005)
+            visible(coverStrategySegment, policy.cover)
+            visible(fallbackEditButton, mode == "AUTO_COVER")
+            fallbackEditButton.text = if (editingCoverFallback) "收起回退账单设置" else "编辑回退账单设置"
+            listOf(collageCountSlider, collageCountHint, collageHint).forEach { visible(it, policy.collage) }
+            listOf(statsTemplateSegment, statsTemplateHint).forEach { visible(it, policy.statistics) }
+            listOf(bookNoteModeSegment, bookNoteModeHint).forEach { visible(it, policy.bookNotes) }
+            bookNoteRows.forEach { visible(it, policy.bookNotes && bookNoteModeGroup.checkedRadioButtonId != 3201) }
+            listOf(calendarTemplateSegment, calendarTemplateHint, calendarStackOrderSegment, calendarStackOrderHint).forEach { visible(it, policy.calendar) }
+            listOf(calendarFeatureBookRuleSegment, calendarFeatureBookRuleHint).forEach { visible(it, policy.calendarFeature) }
+            visible(coverFitSegment, policy.cover)
+            visible(timeUnitSegment, policy.statistics)
+            visible(filtersSection, policy.filters)
+            visible(includeUnreadRow, policy.includeUnread)
+            visible(readingFilterSegment, policy.filters && !koReader)
+            visible(koreaderFilterSegment, policy.filters && koReader)
+            visible(topNSlider, policy.statistics)
+            visible(minDurationSlider, policy.neoDuration)
+            visible(typographySection, policy.fonts)
+            listOf(titleRow, titleSizeSlider, bodySizeSlider, serialSegment, serialSizeSlider).forEach { visible(it, policy.statistics) }
+            visible(serialCustomRow, policy.statistics && serialModeGroup.checkedRadioButtonId == 2013)
+            visible(progressStatusRow, policy.bookDisplay)
+            visible(progressSegment, policy.bookDisplay && showProgressStatusCheck.isChecked)
+            visible(authorRow, policy.bookDisplay)
+            visible(bookDurationRow, policy.bookDisplay && showProgressStatusCheck.isChecked)
+            visible(chartSection, policy.chart)
+            listOf(chartStyleSegment, chartRuleHint, peakLabelRow, yAxisSegment).forEach { visible(it, showChartCheck.isChecked) }
+            visible(yAxisFixedSlider, showChartCheck.isChecked && yAxisModeGroup.checkedRadioButtonId == 7102)
+            visible(footerSection, policy.statistics)
             val footerMode = footerModeGroup.checkedRadioButtonId
-            noteRow.visibility = if (footerMode == 3002 || footerMode == 3003) View.VISIBLE else View.GONE
-            barcodeWidthSegment.visibility = if (footerMode == 3003 || footerMode == 3004) View.VISIBLE else View.GONE
-            barcodeGapSegment.visibility = if (footerMode == 3003 || footerMode == 3004) View.VISIBLE else View.GONE
-            footerNoteSourceSegment.visibility = if (footerMode == 3002 || footerMode == 3003) View.VISIBLE else View.GONE
-            footerShowBookTitleRow.visibility = if ((footerMode == 3002 || footerMode == 3003) && footerNoteSourceGroup.checkedRadioButtonId == 3212) View.VISIBLE else View.GONE
-
-            val autoEnabled = autoRefreshCheck.isChecked
-            autoModeSegment.visibility = if (autoEnabled) View.VISIBLE else View.GONE
-            autoDailyRow.visibility = if (autoEnabled && autoModeGroup.checkedRadioButtonId == 8001) View.VISIBLE else View.GONE
-            autoMinIntervalSlider.visibility = if (autoEnabled && autoModeGroup.checkedRadioButtonId == 8002) View.VISIBLE else View.GONE
-            autoModeHintText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
-            autoStateText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
-            autoWarningText.visibility = if (autoEnabled) View.VISIBLE else View.GONE
-            if (collage) collageHiddenViews.forEach { it.visibility = View.GONE }
+            val note = footerMode == 3002 || footerMode == 3003
+            visible(noteRow, note && footerNoteSourceGroup.checkedRadioButtonId == 3211)
+            visible(footerNoteSourceSegment, note)
+            visible(footerShowBookTitleRow, note && footerNoteSourceGroup.checkedRadioButtonId == 3212)
+            visible(barcodeWidthSegment, footerMode == 3003 || footerMode == 3004)
+            visible(barcodeGapSegment, footerMode == 3003 || footerMode == 3004)
+            val customSize = booxPresetKeyByRadioId(booxDevicePresetGroup.checkedRadioButtonId) == BooxDevicePresets.CUSTOM_KEY
+            visible(customWidthRow, customSize)
+            visible(customHeightRow, customSize)
+            val auto = autoRefreshCheck.isChecked
+            listOf(autoModeSegment, autoModeHintText, autoStateText).forEach { visible(it, auto) }
+            visible(autoDailyRow, auto && autoModeGroup.checkedRadioButtonId == 8001)
+            visible(autoMinIntervalSlider, auto && autoModeGroup.checkedRadioButtonId == 8002)
+            visible(autoWarningText, auto && autoModeGroup.checkedRadioButtonId == 8002)
+            // Every original hint follows its setting instead of leaving orphan explanations behind.
+            explanationOwners.forEach { (hint, owner) -> hint.visibility = owner.visibility }
+            visible(collageHint, policy.collage)
+            visible(koreaderFilterHint, policy.filters && koReader)
+            visible(wallpaperModeHint, true)
+            ui.refresh()
+            wallpaperModeSegment.findViewWithTag<View>("choice:1202")?.isEnabled = !koReader
         }
-
+        refreshSettingsVisibility = ::updateConditionalVisibility
         showChartCheck.setOnCheckedChangeListener { _, _ -> updateConditionalVisibility(); if (!isInitializingUi) applySettingsPreview() }
         periodGroup.setOnCheckedChangeListener { _, _ -> updateConditionalVisibility(); if (!isInitializingUi) applySettingsPreview() }
         yAxisModeGroup.setOnCheckedChangeListener { _, _ -> updateConditionalVisibility(); if (!isInitializingUi) applySettingsPreview() }
@@ -1812,7 +1477,7 @@ class MainActivity : ComponentActivity() {
                     .apply()
                 applySettingsPreview()
                 if (wallpaperModeGroup.checkedRadioButtonId == 1201) {
-                    changeStateText.text = "状态: 尺寸已切换，统计壁纸预览已重新生成｜尺寸: $previewPresetText"
+                    changeStateText.text = "状态: 尺寸已保存，预览待更新｜尺寸: $previewPresetText"
                 }
             }
         }
@@ -1826,8 +1491,14 @@ class MainActivity : ComponentActivity() {
             if (!isInitializingUi) applySettingsPreview()
         }
 
-        scroll.addView(root)
-        return scroll
+        wallpaperScroll = ui.page(wallpaperRoot)
+        commonScroll = ui.page(commonRoot)
+        commonSettingsPage = commonScroll
+        val container = ui.column()
+        container.addView(hiddenHost)
+        container.addView(settingsHeader)
+        container.addView(wallpaperScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        return container
     }
 
     private fun attachAutoRefreshListeners() {
@@ -1979,39 +1650,24 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    /** Setting edits persist configuration only; rendering is an explicit action on the separate preview page. */
     private fun applySettingsPreview() {
-        val settings = readSettingsFromUi()
-        saveSettings(settings)
-        saveAndApplyAutoRefreshSettings()
-        if (settings.wallpaperMode == "COLLAGE") {
-            statusText.text = "封面拼贴参数已保存，请点击“刷新预览”或“生成壁纸”。"
-            changeStateText.text = "状态: 封面拼贴参数已保存｜尺寸: ${wallpaperSizeDisplayText(settings)}"
-            refreshPreview()
-            return
-        }
-        if (settings.sourceMode == DataSourceMode.KOREADER) {
-            previewBitmap = null
-            statusText.text = "KOReader 参数已保存，可手动刷新预览或生成壁纸；自动刷新在所选时机执行。"
-            changeStateText.text = "状态: KOReader 参数已保存｜尺寸: ${wallpaperSizeDisplayText(settings)}"
-            refreshPreview()
-            return
-        }
-        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
+        if (isInitializingUi || applyingSettings) return
+        applyingSettings = true
+        try {
+            refreshSettingsVisibility?.invoke()
+            val settings = readSettingsFromUi()
+            saveSettings(settings)
+            saveAndApplyAutoRefreshSettings()
             previewPresetText = wallpaperSizeDisplayText(settings)
-            val label = if (settings.sourceMode == DataSourceMode.MIXED) "混合来源" else "微信读书来源"
-            statusText.text = "$label 已保存\n请点击“刷新预览”或“生成壁纸”获取最新内容。"
-            changeStateText.text = "状态: $label 参数已变更（未联网）｜尺寸: $previewPresetText"
+            previewDirty = previewSettings != settings
+            statusText.text = "参数已保存；点击刷新预览读取最新内容，或点击生成壁纸覆盖保存。"
+            changeStateText.text = "参数已保存${if (previewDirty) " · 预览待更新" else ""}｜$previewPresetText"
+            settingsUi?.refresh()
             refreshPreview()
-            writeDebugLog(if (settings.sourceMode == DataSourceMode.MIXED) "mixed_source_settings_saved" else "weread_source_settings_saved")
-            return
+        } finally {
+            applyingSettings = false
         }
-        val (bmp, result) = renderWallpaperPreview(settings)
-        previewBitmap = bmp
-        previewPresetText = wallpaperSizeDisplayText(settings)
-        statusText.text = "预览已更新（未写入文件）\n$result"
-        changeStateText.text = "状态: 参数已变更（仅预览）｜尺寸: $previewPresetText"
-        refreshPreview()
-        writeDebugLog("preview_updated")
     }
 
     private fun openWeekStartDatePicker() {
@@ -2072,36 +1728,54 @@ class MainActivity : ComponentActivity() {
     private fun generateAndSaveFromCurrentSettings() {
         val settings = readSettingsFromUi()
         if (settings.wallpaperMode == "COLLAGE") { buildCoverCollage(save = true); return }
-        if (settings.sourceMode == DataSourceMode.KOREADER) {
-            buildKOReaderWallpaper(save = true)
-            return
-        }
-        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
-            generateWeReadWallpaper()
-            return
-        }
+        if (settings.sourceMode == DataSourceMode.KOREADER) { buildKOReaderWallpaper(save = true); return }
+        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) { generateWeReadWallpaper(); return }
+        buildLocalWallpaper(save = true)
+    }
+
+    private fun buildLocalWallpaper(save: Boolean) {
+        if (isBuildingLocal || isBuildingCollage || isBuildingKOReader || isTestingWeRead) return
+        val settings = readSettingsFromUi()
         saveSettings(settings)
         saveAndApplyAutoRefreshSettings()
-        val (bmp, result) = renderWallpaperPreview(settings)
-        previewBitmap = bmp
-        previewPresetText = wallpaperSizeDisplayText(settings)
-        val saved = saveBitmapToPictures(bmp)
-        if (saved.ok) {
-            lastSavedPath = saved.path
-            val fallbackHint = if (saved.fallback) "\n提示：文件已生成，但部分保存/系统壁纸设置步骤走了兜底或失败。\n详情：${saved.detail.take(260)}" else ""
-            statusText.text = "已生成并覆盖文件\n$result\n路径: ${saved.path}${hisenseSetWallpaperUiHint()}$fallbackHint"
-            changeStateText.text = if (saved.fallback) {
-                "状态: 已生成，需核对系统壁纸设置｜尺寸: $previewPresetText"
-            } else {
-                "状态: 已生成并保存｜尺寸: $previewPresetText"
+        isBuildingLocal = true
+        changeStateText.text = "正在读取本地阅读记录…"
+        Thread {
+            val result = runCatching { renderWallpaperPreview(settings) }
+            runOnUiThread {
+                isBuildingLocal = false
+                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                    result.getOrNull()?.first?.recycle()
+                    if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
+                    return@runOnUiThread
+                }
+                result.onSuccess { (bmp, summary) ->
+                    previewBitmap = bmp
+                    previewSettings = settings
+                    previewDirty = false
+                    previewPresetText = wallpaperSizeDisplayText(settings)
+                    val saved = if (save) saveBitmapToPictures(bmp) else null
+                    if (saved?.ok == true) lastSavedPath = saved.path
+                    val state = when {
+                        saved == null -> "预览已更新（未写入文件）"
+                        !saved.ok -> "壁纸生成成功，但保存失败：${saved.detail}"
+                        saved.fallback -> "已保存，需核对系统壁纸：${saved.detail}"
+                        else -> "已生成并覆盖文件：${saved.path}${hisenseSetWallpaperUiHint()}"
+                    }
+                    statusText.text = "$state\n$summary"
+                    changeStateText.text = "$state｜$previewPresetText"
+                    refreshPreview()
+                    showPreviewPage()
+                    writeDebugLog(if (save) "generated_saved" else "manual_refresh_preview")
+                }.onFailure { error ->
+                    statusText.text = "读取或生成失败：${error.message ?: error.javaClass.simpleName}；已保存的壁纸未更改。"
+                    changeStateText.text = "预览生成失败，保留原壁纸"
+                    AutoRefreshLog.e(this, "Local manual generation failed", error)
+                    refreshPreview()
+                    showPreviewPage()
+                }
             }
-        } else {
-            statusText.text = "壁纸生成成功，但保存失败\n$result\n错误: ${saved.detail}"
-            changeStateText.text = "状态: 保存失败｜尺寸: $previewPresetText"
-        }
-        refreshPreview()
-        showPreviewPage()
-        writeDebugLog("generated_saved")
+        }.start()
     }
 
     private fun saveAndApplyAutoRefreshSettings() {
@@ -2121,9 +1795,13 @@ class MainActivity : ComponentActivity() {
             autoDailyTimeInput.setSelection(dailyTime.length)
         }
         updateAutoRefreshHint()
-        AutoRefreshScheduler.reschedule(this)
+        val key = listOf(isEnabled, mode, dailyTime, minInterval, sourceGroup.checkedRadioButtonId, wallpaperModeGroup.checkedRadioButtonId).joinToString("|")
+        if (lastAutoScheduleKey != key) {
+            AutoRefreshScheduler.reschedule(this)
+            AutoRefreshRuntime.sync(this)
+            lastAutoScheduleKey = key
+        }
         updateAutoRuntimeState()
-        AutoRefreshRuntime.sync(this)
         AutoRefreshLog.i(this, "auto settings updated: enabled=$isEnabled mode=$mode dailyTime=$dailyTime minInterval=$minInterval")
     }
 
@@ -2629,6 +2307,8 @@ class MainActivity : ComponentActivity() {
                 }
                 result.onSuccess { preview ->
                     previewBitmap = preview.bitmap
+                    previewSettings = settings
+                    previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(settings)
                     val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
                     if (saved?.ok == true) lastSavedPath = saved.path
@@ -2672,6 +2352,8 @@ class MainActivity : ComponentActivity() {
                 }
                 result.onSuccess { preview ->
                     previewBitmap = preview.bitmap
+                    previewSettings = settings
+                    previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(settings)
                     val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
                     if (saved?.ok == true) lastSavedPath = saved.path
@@ -2686,7 +2368,7 @@ class MainActivity : ComponentActivity() {
                     refreshPreview()
                     showPreviewPage()
                 }.onFailure { error ->
-                    previewBitmap = null
+                    previewDirty = true
                     statusText.text = "KOReader 读取失败：${error.message ?: error.javaClass.simpleName}\n未覆盖已保存的壁纸，请检查路径、存储权限，并退出KOReader当前书籍后重试。"
                     changeStateText.text = "状态: KOReader 读取失败，未覆盖壁纸"
                     AutoRefreshLog.e(this, "KOReader wallpaper failed", error)
@@ -2719,8 +2401,15 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 isTestingWeRead = false
+                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                    preview?.bitmap?.recycle()
+                    if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
+                    return@runOnUiThread
+                }
                 if (preview != null) {
                     previewBitmap = preview.bitmap
+                    previewSettings = settings
+                    previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(readSettingsFromUi())
                     statusText.text = "${sourceLabel}预览已更新（未写入文件）\n${preview.summary}"
                     changeStateText.text = "状态: ${sourceLabel}预览已更新｜尺寸: $previewPresetText"
@@ -2762,9 +2451,16 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 isTestingWeRead = false
+                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                    preview?.bitmap?.recycle()
+                    if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
+                    return@runOnUiThread
+                }
                 if (preview != null) {
                     val saved = saveBitmapToPictures(preview.bitmap)
                     previewBitmap = preview.bitmap
+                    previewSettings = settings
+                    previewDirty = false
                     if (saved.ok) lastSavedPath = saved.path
                     previewPresetText = wallpaperSizeDisplayText(readSettingsFromUi())
                     if (saved.ok) {
@@ -3004,53 +2700,38 @@ class MainActivity : ComponentActivity() {
     private fun buildPreviewPage(): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 24, 12, 24)
+            setPadding(12, 12, 12, 12)
         }
-        previewText = TextView(this).apply {
-            visibility = View.GONE
-        }
+        previewText = TextView(this).apply { textSize = 13f; setTextColor(Color.DKGRAY); setPadding(8, 4, 8, 8) }
         previewImage = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "壁纸预览"
         }
-        container.addView(previewImage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        container.addView(previewText)
+        container.addView(previewImage, LinearLayout.LayoutParams(-1, 0, 1f))
         return container
     }
 
-    private fun showSettingsPage() {
-        currentPageKey = "settings"
-        settingsPage.visibility = View.VISIBLE
-        previewPage.visibility = View.GONE
+    private fun showUiPage(key: String) {
+        currentPageKey = key
+        settingsPage.visibility = if (key == "settings") View.VISIBLE else View.GONE
+        commonSettingsPage.visibility = if (key == "common") View.VISIBLE else View.GONE
+        previewPage.visibility = if (key == "preview") View.VISIBLE else View.GONE
+        statusText.visibility = if (key == "preview") View.VISIBLE else View.GONE
         updateTopNavState?.invoke()
-        appendUiDebug("showSettingsPage settingsVisible=${settingsPage.visibility} previewVisible=${previewPage.visibility}")
-        if (!isInitializingUi) writeDebugLog("showSettingsPage")
+        if (key == "preview") refreshPreview()
     }
 
-    private fun showPreviewPage() {
-        currentPageKey = "preview"
-        settingsPage.visibility = View.GONE
-        previewPage.visibility = View.VISIBLE
-        updateTopNavState?.invoke()
-        refreshPreview()
-    }
+    private fun showSettingsPage() = showUiPage("settings")
+    private fun showPreviewPage() = showUiPage("preview")
 
     private fun refreshPreviewData() {
         val settings = readSettingsFromUi()
         if (settings.wallpaperMode == "COLLAGE") { buildCoverCollage(save = false); return }
-        if (settings.sourceMode == DataSourceMode.KOREADER) {
-            buildKOReaderWallpaper(save = false)
-            return
-        }
-        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) {
-            previewWeReadWallpaper()
-            collectMetadataDebugSample()
-            showPreviewPage()
-            return
-        }
-        applySettingsPreview()
-        collectMetadataDebugSample()
-        writeDebugLog("manual_refresh_preview")
-        showPreviewPage()
+        if (settings.sourceMode == DataSourceMode.KOREADER) { buildKOReaderWallpaper(save = false); return }
+        if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) { previewWeReadWallpaper(); return }
+        buildLocalWallpaper(save = false)
     }
 
     private fun collectMetadataDebugSample() {
@@ -3275,14 +2956,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshPreview() {
-        val bmp = previewBitmap
-        if (bmp != null) {
-            previewImage.setImageBitmap(bmp)
-            previewText.text = ""
-            return
+        if (!::previewImage.isInitialized) return
+        previewImage.setImageBitmap(previewBitmap)
+        previewText.text = when {
+            previewBitmap == null -> "尚未生成预览。点击下方“刷新预览”读取当前设置。"
+            previewDirty -> "参数已更改，当前显示上次预览。点击“刷新预览”更新。"
+            else -> "${previewSettings?.let(::wallpaperSizeDisplayText).orEmpty()} · 预览不会保存壁纸文件"
         }
-        previewText.text = ""
-        previewImage.setImageDrawable(null)
     }
 
     private fun readSettingsFromUi(): Settings {

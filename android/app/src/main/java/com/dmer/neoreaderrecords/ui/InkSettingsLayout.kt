@@ -137,6 +137,8 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     minHeight = dp(44)
                     minimumHeight = dp(44)
                     setPadding(dp(3), dp(6), dp(3), dp(6))
+                    background = border()
+                    setTextColor(Color.BLACK)
                     setOnClickListener { onSelect(id); refresh() }
                     setOnLongClickListener {
                         AlertDialog.Builder(context).setTitle(label.ifBlank { "选项说明" }).setMessage(description).setPositiveButton("知道了", null).show()
@@ -151,9 +153,11 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         bindings += {
             buttons.forEach { (id, button) ->
                 val active = id == selected()
-                button.isSelected = active
-                button.background = border(active)
-                button.setTextColor(if (active) Color.WHITE else Color.BLACK)
+                if (button.isSelected != active) {
+                    button.isSelected = active
+                    button.background = border(active)
+                    button.setTextColor(if (active) Color.WHITE else Color.BLACK)
+                }
             }
         }
         root.addView(wrap)
@@ -180,7 +184,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         }
         row.addView(text)
         row.setOnClickListener { onClick() }
-        bindings += { text.text = value() }
+        bindings += { val next = value(); if (text.text.toString() != next) text.text = next }
         return row to text
     }
 
@@ -190,10 +194,13 @@ internal class InkSettingsLayout(private val context: Context, private val compa
             setText(target.text)
             textSize = fontSize
             setTextColor(Color.BLACK)
-            setSingleLine(true)
-            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            val multiline = !numeric && (label.contains("备注") || label.contains("条码内容"))
+            setSingleLine(!multiline)
+            if (multiline) maxLines = 3
+            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
             if (maxDigits != null) filters = arrayOf(android.text.InputFilter.LengthFilter(maxDigits))
-            imeOptions = EditorInfo.IME_ACTION_DONE
+            imeOptions = if (multiline) EditorInfo.IME_ACTION_NONE else EditorInfo.IME_ACTION_DONE
             contentDescription = label
             layoutParams = LinearLayout.LayoutParams(0, -2, 1.3f)
         }
