@@ -158,4 +158,24 @@ class MainActivitySettingsTest {
         assertEquals("回退账单标题", prefs.getString("receipt_title", ""))
         controller.pause().stop().destroy()
     }
+
+    @Test fun previewIdentityIncludesSourcePathsKeysFontResourcesAndDataStoreWithoutExposingSecrets() {
+        prefs.edit().putString("source_mode", "MIXED").commit()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val method = MainActivity::class.java.getDeclaredMethod("previewConfigurationKey", MainActivity.Settings::class.java).apply { isAccessible = true }
+        fun key() = method.invoke(a, a.settings()) as String
+        val initial = key()
+        assertEquals(64, initial.length)
+        assertFalse(initial.contains("test-key"))
+        a.field<EditText>("koreaderPathInput").setText("/another/statistics.sqlite3")
+        val afterPath = key()
+        assertNotEquals(initial, afterPath)
+        a.field<EditText>("wereadApiKeyInput").setText("another-test-key")
+        val afterKey = key()
+        assertNotEquals(afterPath, afterKey)
+        MainActivity::class.java.getDeclaredField("selectedFontDirUri").apply { isAccessible = true }.set(a, "content://fonts/new")
+        assertNotEquals(afterKey, key())
+        controller.pause().stop().destroy()
+    }
 }

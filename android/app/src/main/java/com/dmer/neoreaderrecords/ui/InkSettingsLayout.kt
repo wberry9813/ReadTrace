@@ -146,7 +146,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     }
                 }
                 buttons += id to button
-                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(0, dp(2), dp(3), dp(2)) })
+                row.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(0, dp(2), dp(3), dp(2)) })
             }
             wrap.addView(row)
         }

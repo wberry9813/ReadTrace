@@ -100,4 +100,26 @@ class InkSettingsLayoutTest {
         val editor = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView.descendants().filterIsInstance<EditText>().single()
         assertEquals(InputType.TYPE_TEXT_VARIATION_PASSWORD, editor.inputType and InputType.TYPE_MASK_VARIATION)
     }
+
+    @Test fun directSourceChoicesFitANarrowScreenWithEqualTouchHeights() {
+        val ui = InkSettingsLayout(context, true)
+        val view = ui.choices("", listOf(1 to "Neo 阅读器", 2 to "微信读书", 3 to "KOReader", 4 to "混合来源"), { 1 }, {})
+        val width = ui.dp(292)
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        view.layout(0, 0, width, view.measuredHeight)
+        val buttons = view.descendants().filterIsInstance<Button>()
+        assertEquals(4, buttons.size)
+        assertEquals(1, buttons.map { it.height }.distinct().size)
+        buttons.forEach { assertTrue(it.width > 0); assertTrue(it.height >= ui.dp(44)); assertTrue(it.right <= width) }
+    }
+
+    @Test fun inlineNotesRetainMultipleLinesAndAllowNewlines() {
+        val ui = InkSettingsLayout(context, true)
+        val original = EditText(context).apply { setText("第一行\n第二行") }
+        val editor = ui.edit("备注文本 / 条码内容", original).descendants().filterIsInstance<EditText>().single()
+        assertTrue(editor.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+        assertEquals("第一行\n第二行", editor.text.toString())
+        editor.setText("改过的第一行\n第二行\n第三行")
+        assertEquals(editor.text.toString(), original.text.toString())
+    }
 }

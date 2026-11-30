@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
     private var applyingSettings = false
     private var previewDirty = true
     private var previewSettings: Settings? = null
+    private var lastPreviewKey: String? = null
     private var lastAutoScheduleKey: String? = null
     private var isBuildingLocal = false
     private lateinit var settingsPage: View
@@ -431,6 +432,8 @@ class MainActivity : ComponentActivity() {
 
     private fun setupUi(savedState: Bundle?) {
         isInitializingUi = true
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val prefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
         val uiState = getSharedPreferences("ui_state", Context.MODE_PRIVATE)
         val d = resources.displayMetrics.density
@@ -446,9 +449,10 @@ class MainActivity : ComponentActivity() {
             isFocusableInTouchMode = true
         }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+            androidx.core.view.WindowInsetsCompat.CONSUMED
         }
         root.addView(TextView(this).apply {
             text = "阅迹壁纸"
@@ -1371,7 +1375,10 @@ class MainActivity : ComponentActivity() {
         fun updateConditionalVisibility() {
             val koReader = sourceGroup.checkedRadioButtonId == 1006
             if (koReader && wallpaperModeGroup.checkedRadioButtonId in listOf(1202, 1203)) {
-                wallpaperModeGroup.check(1201)
+                for (index in 0 until wallpaperModeGroup.childCount) {
+                    val radio = wallpaperModeGroup.getChildAt(index) as? RadioButton ?: continue
+                    if (radio.id == 1201) radio.isChecked = true
+                }
             }
             val mode = when (wallpaperModeGroup.checkedRadioButtonId) { 1202 -> "COVER"; 1203 -> "AUTO_COVER"; 1204 -> "CALENDAR"; 1205 -> "COLLAGE"; else -> "STATS" }
             if (mode == "COVER" || mode == "AUTO_COVER") lastCoverMode = wallpaperModeGroup.checkedRadioButtonId
@@ -1439,7 +1446,11 @@ class MainActivity : ComponentActivity() {
             visible(koreaderFilterHint, policy.filters && koReader)
             visible(wallpaperModeHint, true)
             ui.refresh()
-            wallpaperModeSegment.findViewWithTag<View>("choice:1202")?.isEnabled = !koReader
+            wallpaperModeSegment.findViewWithTag<View>("choice:1202")?.let {
+                it.isEnabled = !koReader
+                it.alpha = if (koReader) 0.4f else 1f
+                it.contentDescription = if (koReader) "当前阅读封面，KOReader独立来源暂不支持" else "当前阅读封面"
+            }
         }
         refreshSettingsVisibility = ::updateConditionalVisibility
         showChartCheck.setOnCheckedChangeListener { _, _ -> updateConditionalVisibility(); if (!isInitializingUi) applySettingsPreview() }
@@ -1650,6 +1661,16 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private fun previewConfigurationKey(settings: Settings): String {
+        val key = listOf(
+            settings,
+            if (settings.sourceMode in setOf(DataSourceMode.KOREADER, DataSourceMode.MIXED)) koreaderPathInput.text.toString() else "",
+            if (settings.sourceMode in setOf(DataSourceMode.WEREAD, DataSourceMode.MIXED)) wereadApiKeyInput.text.toString() else "",
+            selectedFontDirUri.orEmpty(), readingDataStoreCheck.isChecked
+        ).joinToString("\u0000")
+        return java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
     /** Setting edits persist configuration only; rendering is an explicit action on the separate preview page. */
     private fun applySettingsPreview() {
         if (isInitializingUi || applyingSettings) return
@@ -1660,7 +1681,7 @@ class MainActivity : ComponentActivity() {
             saveSettings(settings)
             saveAndApplyAutoRefreshSettings()
             previewPresetText = wallpaperSizeDisplayText(settings)
-            previewDirty = previewSettings != settings
+            previewDirty = lastPreviewKey != previewConfigurationKey(settings)
             statusText.text = "参数已保存；点击刷新预览读取最新内容，或点击生成壁纸覆盖保存。"
             changeStateText.text = "参数已保存${if (previewDirty) " · 预览待更新" else ""}｜$previewPresetText"
             settingsUi?.refresh()
@@ -1736,6 +1757,7 @@ class MainActivity : ComponentActivity() {
     private fun buildLocalWallpaper(save: Boolean) {
         if (isBuildingLocal || isBuildingCollage || isBuildingKOReader || isTestingWeRead) return
         val settings = readSettingsFromUi()
+        val configKey = previewConfigurationKey(settings)
         saveSettings(settings)
         saveAndApplyAutoRefreshSettings()
         isBuildingLocal = true
@@ -1744,7 +1766,7 @@ class MainActivity : ComponentActivity() {
             val result = runCatching { renderWallpaperPreview(settings) }
             runOnUiThread {
                 isBuildingLocal = false
-                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                if (isFinishing || isDestroyed || (readSettingsFromUi() != settings || previewConfigurationKey(settings) != configKey)) {
                     result.getOrNull()?.first?.recycle()
                     if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
                     return@runOnUiThread
@@ -1752,6 +1774,7 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { (bmp, summary) ->
                     previewBitmap = bmp
                     previewSettings = settings
+                    lastPreviewKey = configKey
                     previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(settings)
                     val saved = if (save) saveBitmapToPictures(bmp) else null
@@ -1873,6 +1896,10 @@ class MainActivity : ComponentActivity() {
         if (!::wereadApiKeyInput.isInitialized) return
         WeReadClient.saveApiKey(this, wereadApiKeyInput.text.toString())
         appendUiDebug("weread api key saved key=${WeReadClient.maskKey(wereadApiKeyInput.text.toString())}")
+        if (::previewImage.isInitialized) {
+            previewDirty = lastPreviewKey != previewConfigurationKey(readSettingsFromUi())
+            refreshPreview()
+        }
     }
 
     private fun clearAllCoverCaches() {
@@ -2279,6 +2306,7 @@ class MainActivity : ComponentActivity() {
     private fun buildCoverCollage(save: Boolean) {
         if (isBuildingCollage || isTestingWeRead || isBuildingKOReader) return
         val settings = readSettingsFromUi()
+        val configKey = previewConfigurationKey(settings)
         saveSettings(settings)
         saveAndApplyAutoRefreshSettings()
         if (settings.sourceMode == DataSourceMode.WEREAD || settings.sourceMode == DataSourceMode.MIXED) saveWeReadApiKeyFromUi()
@@ -2299,7 +2327,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 isBuildingCollage = false
-                if (isFinishing || isDestroyed || readSettingsFromUi() != settings ||
+                if (isFinishing || isDestroyed || (readSettingsFromUi() != settings || previewConfigurationKey(settings) != configKey) ||
                     ((request.source == "KOREADER" || request.source == "MIXED") && com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(applicationContext) != koReaderPath)) {
                     result.getOrNull()?.bitmap?.recycle()
                     if (!isFinishing && !isDestroyed) changeStateText.text = "状态: 参数已更改，请重新生成封面拼贴"
@@ -2308,6 +2336,7 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { preview ->
                     previewBitmap = preview.bitmap
                     previewSettings = settings
+                    lastPreviewKey = configKey
                     previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(settings)
                     val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
@@ -2336,6 +2365,7 @@ class MainActivity : ComponentActivity() {
     private fun buildKOReaderWallpaper(save: Boolean) {
         if (isBuildingKOReader) return
         val settings = readSettingsFromUi()
+        val configKey = previewConfigurationKey(settings)
         saveSettings(settings)
         val sourcePath = com.dmer.neoreaderrecords.koreader.KOReaderWallpaperSource.path(this)
         isBuildingKOReader = true
@@ -2345,7 +2375,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 isBuildingKOReader = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (readSettingsFromUi() != settings || koreaderPathInput.text.toString().trim() != sourcePath) {
+                if ((readSettingsFromUi() != settings || previewConfigurationKey(settings) != configKey) || koreaderPathInput.text.toString().trim() != sourcePath) {
                     result.getOrNull()?.bitmap?.recycle()
                     changeStateText.text = "状态: 参数已更改，请重新刷新预览"
                     return@runOnUiThread
@@ -2353,6 +2383,7 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { preview ->
                     previewBitmap = preview.bitmap
                     previewSettings = settings
+                    lastPreviewKey = configKey
                     previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(settings)
                     val saved = if (save) saveBitmapToPictures(preview.bitmap) else null
@@ -2383,6 +2414,7 @@ class MainActivity : ComponentActivity() {
         if (isTestingWeRead) return
         saveWeReadApiKeyFromUi()
         val settings = readSettingsFromUi()
+        val configKey = previewConfigurationKey(settings)
         saveSettings(settings)
         val periodLabel = weReadPeriodLabel(settings.periodMode)
         val sourceLabel = if (settings.sourceMode == DataSourceMode.MIXED) "混合来源" else "微信读书"
@@ -2401,7 +2433,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 isTestingWeRead = false
-                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                if (isFinishing || isDestroyed || (readSettingsFromUi() != settings || previewConfigurationKey(settings) != configKey)) {
                     preview?.bitmap?.recycle()
                     if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
                     return@runOnUiThread
@@ -2409,6 +2441,7 @@ class MainActivity : ComponentActivity() {
                 if (preview != null) {
                     previewBitmap = preview.bitmap
                     previewSettings = settings
+                    lastPreviewKey = configKey
                     previewDirty = false
                     previewPresetText = wallpaperSizeDisplayText(readSettingsFromUi())
                     statusText.text = "${sourceLabel}预览已更新（未写入文件）\n${preview.summary}"
@@ -2433,6 +2466,7 @@ class MainActivity : ComponentActivity() {
         if (isTestingWeRead) return
         saveWeReadApiKeyFromUi()
         val settings = readSettingsFromUi()
+        val configKey = previewConfigurationKey(settings)
         saveSettings(settings)
         val periodLabel = weReadPeriodLabel(settings.periodMode)
         val sourceLabel = if (settings.sourceMode == DataSourceMode.MIXED) "混合来源" else "微信读书"
@@ -2451,7 +2485,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 isTestingWeRead = false
-                if (isFinishing || isDestroyed || readSettingsFromUi() != settings) {
+                if (isFinishing || isDestroyed || (readSettingsFromUi() != settings || previewConfigurationKey(settings) != configKey)) {
                     preview?.bitmap?.recycle()
                     if (!isFinishing && !isDestroyed) changeStateText.text = "参数已更改，请重新刷新预览"
                     return@runOnUiThread
@@ -2460,6 +2494,7 @@ class MainActivity : ComponentActivity() {
                     val saved = saveBitmapToPictures(preview.bitmap)
                     previewBitmap = preview.bitmap
                     previewSettings = settings
+                    lastPreviewKey = configKey
                     previewDirty = false
                     if (saved.ok) lastSavedPath = saved.path
                     previewPresetText = wallpaperSizeDisplayText(readSettingsFromUi())
