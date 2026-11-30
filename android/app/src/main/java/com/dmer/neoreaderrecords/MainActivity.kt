@@ -38,6 +38,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
+import com.dmer.neoreaderrecords.ui.InkTypography
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
@@ -423,12 +424,14 @@ class MainActivity : ComponentActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getView(position, convertView, parent)
                 (v as? TextView)?.text = fontLabel(getItem(position) ?: "")
+                (v as? TextView)?.let { InkTypography.apply(it, InkTypography.bodySp(isCompactPhoneUi())) }
                 return v
             }
 
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getDropDownView(position, convertView, parent)
                 (v as? TextView)?.text = fontLabel(getItem(position) ?: "")
+                (v as? TextView)?.let { InkTypography.apply(it, InkTypography.bodySp(isCompactPhoneUi())) }
                 return v
             }
         }
@@ -452,7 +455,7 @@ class MainActivity : ComponentActivity() {
         fun navItem(textValue: String, key: String): Button = Button(this).apply {
             text = textValue
             tag = "nav:$key"
-            textSize = 16f
+            InkTypography.apply(this, 18f)
             isAllCaps = false
             minWidth = 0
             minimumWidth = 0
@@ -479,8 +482,7 @@ class MainActivity : ComponentActivity() {
         }
         changeStateText = TextView(this).apply {
             text = "参数已载入"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
+            InkTypography.apply(this, InkTypography.DETAIL_SP, secondary = true)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(6), 0, dp(6))
@@ -492,7 +494,7 @@ class MainActivity : ComponentActivity() {
             actionBar.addView(Button(this).apply {
                 text = label
                 tag = "action:$key"
-                textSize = 16f
+                InkTypography.apply(this, 18f)
                 isAllCaps = false
                 minHeight = dp(48)
                 setTextColor(if (primary) Color.WHITE else Color.BLACK)
@@ -1370,7 +1372,7 @@ class MainActivity : ComponentActivity() {
             sections[title]?.let { move(it, commonRoot) }
         }
         descendants(commonRoot).filterIsInstance<Button>().filter { it.tag?.toString()?.startsWith("choice:") != true }.forEach { button ->
-            button.textSize = 16f
+            InkTypography.apply(button, if (button is CheckBox) InkTypography.bodySp(compactUi) else 18f)
             button.isAllCaps = false
             button.minHeight = ui.dp(48)
             button.minimumHeight = ui.dp(48)
@@ -1378,11 +1380,14 @@ class MainActivity : ComponentActivity() {
             button.setTextColor(Color.BLACK)
             button.background = ui.border()
         }
+        descendants(commonRoot).filterIsInstance<TextView>().filter { it !is Button && it !is EditText && it.textSize / resources.displayMetrics.scaledDensity < InkTypography.DETAIL_SP }
+            .forEach { InkTypography.apply(it, InkTypography.DETAIL_SP, secondary = true) }
+        descendants(wallpaperRoot).filterIsInstance<Button>().filter { it !is CheckBox && it.tag?.toString()?.startsWith("choice:") != true }
+            .forEach { InkTypography.apply(it, 18f); it.isAllCaps = false }
 
         statusText = TextView(this).apply {
             text = "设置后点击刷新预览或生成壁纸。"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
+            InkTypography.apply(this, InkTypography.DETAIL_SP, secondary = true)
             maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, ui.dp(4), 0, ui.dp(4))
@@ -2759,7 +2764,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(8))
         }
-        previewText = TextView(this).apply { textSize = 13f; setTextColor(Color.DKGRAY); setPadding(0, dp(4), 0, dp(8)) }
+        previewText = TextView(this).apply { InkTypography.apply(this, InkTypography.DETAIL_SP, secondary = true); setPadding(0, dp(4), 0, dp(8)) }
         previewImage = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER

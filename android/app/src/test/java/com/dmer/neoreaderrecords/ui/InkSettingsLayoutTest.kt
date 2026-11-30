@@ -19,6 +19,23 @@ class InkSettingsLayoutTest {
 
     private fun View.descendants(): List<View> = listOf(this) + if (this is ViewGroup) (0 until childCount).flatMap { getChildAt(it).descendants() } else emptyList()
 
+    @Test fun settingsBodyValuesAndExplanationsUseLargerMediumWeightText() {
+        val ui = InkSettingsLayout(context, false)
+        val original = EditText(context).apply { setText("原有标题") }
+        val row = ui.edit("标题", original)
+        val editor = row.descendants().filterIsInstance<EditText>().single()
+        val scale = context.resources.displayMetrics.scaledDensity
+        assertTrue(editor.textSize / scale >= 20f)
+        assertEquals(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL), editor.typeface)
+        val hint = ui.hint("说明文字也需要清晰")
+        assertTrue(hint.textSize / scale >= 14f)
+        assertEquals(android.graphics.Color.rgb(32, 32, 32), hint.currentTextColor)
+        assertEquals("原有标题", original.text.toString())
+        hint.performClick()
+        val detail = ShadowAlertDialog.getLatestAlertDialog().findViewById<TextView>(android.R.id.message)
+        assertTrue(detail.textSize / scale >= 18f)
+    }
+
     @Test fun visibleToggleUsesOriginalControlAndPreservesListener() {
         val ui = InkSettingsLayout(context, false)
         val target = CheckBox(context).apply { isChecked = true }

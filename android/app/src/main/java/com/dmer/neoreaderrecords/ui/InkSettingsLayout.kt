@@ -26,9 +26,14 @@ import android.widget.TextView
 internal class InkSettingsLayout(private val context: Context, private val compact: Boolean) {
     var root: LinearLayout = column()
     private val bindings = mutableListOf<() -> Unit>()
-    private val fontSize get() = if (compact) 16f else 18f
+    private val fontSize get() = InkTypography.bodySp(compact)
 
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density + .5f).toInt()
+
+    private fun explain(title: String, message: CharSequence) {
+        val dialog = AlertDialog.Builder(context).setTitle(title).setMessage(message).setPositiveButton("知道了", null).show()
+        dialog.findViewById<TextView>(android.R.id.message)?.let { InkTypography.apply(it, 18f) }
+    }
 
     fun column(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -56,9 +61,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         block.addView(View(context).apply { setBackgroundColor(Color.LTGRAY) }, LinearLayout.LayoutParams(-1, dp(1)))
         block.addView(TextView(context).apply {
             text = title
-            textSize = fontSize
-            setTextColor(Color.BLACK)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            InkTypography.apply(this, fontSize + 1f, bold = true)
             setPadding(0, dp(10), 0, dp(4))
         })
         root.addView(block)
@@ -74,13 +77,12 @@ internal class InkSettingsLayout(private val context: Context, private val compa
     /** Full text remains present and accessible; long explanations open without crowding the settings list. */
     fun hint(value: String): TextView = TextView(context).apply {
         text = value
-        textSize = 12f
-        setTextColor(Color.DKGRAY)
+        InkTypography.apply(this, InkTypography.DETAIL_SP, secondary = true)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         setPadding(0, dp(3), 0, dp(7))
         setOnClickListener {
-            AlertDialog.Builder(context).setTitle("完整说明").setMessage(text).setPositiveButton("知道了", null).show()
+            explain("完整说明", text)
         }
         root.addView(this)
     }
@@ -92,8 +94,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         setPadding(0, dp(3), 0, dp(3))
         addView(TextView(context).apply {
             text = label
-            textSize = fontSize
-            setTextColor(Color.BLACK)
+            InkTypography.apply(this, fontSize)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) }
         })
         root.addView(this)
@@ -104,8 +105,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val row = column()
         target.apply {
             text = label
-            textSize = fontSize
-            setTextColor(Color.BLACK)
+            InkTypography.apply(this, fontSize)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
             minimumHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -119,8 +119,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val wrap = column()
         if (label.isNotBlank()) wrap.addView(TextView(context).apply {
             text = label
-            textSize = fontSize
-            setTextColor(Color.BLACK)
+            InkTypography.apply(this, fontSize)
             setPadding(0, dp(5), 0, dp(4))
         })
         val buttons = mutableListOf<Pair<Int, Button>>()
@@ -131,7 +130,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     text = description.substringBefore('\n')
                     tag = "choice:$id"
                     contentDescription = description.replace('\n', ' ')
-                    textSize = if (options.size >= 4) 14f else 15f
+                    InkTypography.apply(this, if (options.size >= 4) 16f else 17f)
                     isAllCaps = false
                     minWidth = 0
                     minimumWidth = 0
@@ -142,7 +141,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
                     setTextColor(Color.BLACK)
                     setOnClickListener { onSelect(id); refresh() }
                     setOnLongClickListener {
-                        AlertDialog.Builder(context).setTitle(label.ifBlank { "选项说明" }).setMessage(description).setPositiveButton("知道了", null).show()
+                        explain(label.ifBlank { "选项说明" }, description)
                         true
                     }
                 }
@@ -173,8 +172,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val row = line(label)
         val text = TextView(context).apply {
             this.text = value()
-            textSize = fontSize
-            setTextColor(Color.BLACK)
+            InkTypography.apply(this, fontSize)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -193,13 +191,12 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val row = line(label)
         val editor = EditText(context).apply {
             setText(target.text)
-            textSize = fontSize
-            setTextColor(Color.BLACK)
             val multiline = !numeric && (label.contains("备注") || label.contains("条码内容"))
             setSingleLine(!multiline)
             if (multiline) maxLines = 3
             inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+            InkTypography.apply(this, fontSize)
             if (maxDigits != null) filters = arrayOf(android.text.InputFilter.LengthFilter(maxDigits))
             imeOptions = if (multiline) EditorInfo.IME_ACTION_NONE else EditorInfo.IME_ACTION_DONE
             contentDescription = label
@@ -223,6 +220,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
             setText(target.text)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
+            InkTypography.apply(this, fontSize)
         }
         AlertDialog.Builder(context).setTitle(label).setView(editor).setNegativeButton("取消", null)
             .setPositiveButton("确定") { _, _ -> target.setText(editor.text); refresh() }.show()
@@ -236,7 +234,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         val editor = EditText(context).apply {
             setText(numberText(current()))
             contentDescription = label
-            textSize = fontSize
+            InkTypography.apply(this, fontSize)
             gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_NUMBER
             imeOptions = EditorInfo.IME_ACTION_DONE
@@ -256,7 +254,7 @@ internal class InkSettingsLayout(private val context: Context, private val compa
         fun step(text: String, delta: Int) = Button(context).apply {
             this.text = text
             contentDescription = "${if (delta < 0) "减少" else "增加"}$label"
-            textSize = 18f
+            InkTypography.apply(this, 20f)
             minWidth = 0
             minimumWidth = 0
             minHeight = dp(48)

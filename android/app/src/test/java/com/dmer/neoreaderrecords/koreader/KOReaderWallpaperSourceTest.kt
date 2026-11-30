@@ -103,8 +103,8 @@ class KOReaderWallpaperSourceTest {
     @Test fun thirtyBooksReachTheSharedRendererAndTheBackgroundSettingsDoNotClampToFive() {
         SQLiteDatabase.openOrCreateDatabase(source, null).use { db ->
             for (id in 3..35) {
-                db.execSQL("INSERT INTO book VALUES (?,?,?)", arrayOf(id, "第${id}本", "作者"))
-                db.execSQL("INSERT INTO page_stat_data VALUES (?,?,?)", arrayOf(id, ms("2026-08-11 12:00:00") / 1000, id * 60))
+                db.execSQL("INSERT INTO book VALUES (?,?,?)", arrayOf<Any>(id, "第${id}本", "作者"))
+                db.execSQL("INSERT INTO page_stat_data VALUES (?,?,?)", arrayOf<Any>(id, ms("2026-08-11 12:00:00") / 1000, id * 60))
             }
         }
         for (template in listOf("RECEIPT", "READING_MENU", "EXCERPT_MENU")) {
