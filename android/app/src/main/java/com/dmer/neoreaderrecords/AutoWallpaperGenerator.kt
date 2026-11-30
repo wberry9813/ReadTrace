@@ -1400,7 +1400,11 @@ object AutoWallpaperGenerator {
         val size = resolveWallpaperSize(settings)
         val limit = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(context.getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
             .getInt(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF, com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT))
-        return com.dmer.neoreaderrecords.collage.CollageRequest(settings.sourceMode, range.first, range.second, size.width, size.height, limit)
+        val p = context.getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
+        val limits = com.dmer.neoreaderrecords.collage.CollageAreaLimits.from(
+            p.getInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MIN_PREF, com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN),
+            p.getInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MAX_PREF, com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX))
+        return com.dmer.neoreaderrecords.collage.CollageRequest(settings.sourceMode, range.first, range.second, size.width, size.height, limit, limits)
     }
 
     internal fun collageNeoBooks(context: Context, start: Long, end: Long): List<com.dmer.neoreaderrecords.collage.CollageBook> {

@@ -38,6 +38,7 @@ class CoverCollageAutoRefreshTest {
     private fun image() = AutoWallpaperGenerator.PreviewResult(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888), "fixture", signature)
     private fun build(request: CollageRequest, decide: (String) -> Boolean, current: () -> Boolean): AutoWallpaperGenerator.PreviewResult? {
         builds++; assertTrue(current()); assertEquals(prefs().getInt(CoverCollagePolicy.COUNT_PREF, 20), request.maxBooks)
+        assertEquals(CollageAreaLimits.from(prefs().getInt(CollageAreaLimits.MIN_PREF, 20), prefs().getInt(CollageAreaLimits.MAX_PREF, 400)), request.areaLimits)
         return if (decide(signature)) image() else null
     }
     private fun save(bitmap: Bitmap, reason: String): WallpaperFileStore.SaveResult {
@@ -93,6 +94,21 @@ class CoverCollageAutoRefreshTest {
         engine().run("screen_off", "test"); prefs().edit().putInt(CoverCollagePolicy.COUNT_PREF, 12).commit()
         signature = "twelve-covers"; time += 1000; engine().run("user_present_prewarm", "test")
         assertEquals(2, saves); assertEquals("twelve-covers", prefs().getString(CoverCollageAutoRefresh.LAST_SIGNATURE, ""))
+    }
+    @Test fun changedAreaBoundsReachWakeRefreshAndCancelAnOutdatedBuild() {
+        engine().run("screen_off", "test")
+        prefs().edit().putInt(CollageAreaLimits.MIN_PREF, 50).putInt(CollageAreaLimits.MAX_PREF, 800).commit()
+        signature = "custom-area"; time += 2000
+        engine().run("user_present_prewarm", "test")
+        assertEquals(2, saves)
+        val bytes = output.readBytes()
+        val stale = CoverCollageAutoRefreshEngine(context, build = { _, _, current ->
+            prefs().edit().putInt(CollageAreaLimits.MIN_PREF, 90).commit()
+            assertFalse(current()); image()
+        }, save = ::save, delay = {}, now = { time + 10000 })
+        stale.run("user_present_prewarm", "test")
+        assertEquals(2, saves)
+        assertArrayEquals(bytes, output.readBytes())
     }
     @Test fun disabledAndWrongWallpaperTypeNeverReadCovers() {
         prefs().edit().putBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, false).commit(); engine().run("screen_off", "test")

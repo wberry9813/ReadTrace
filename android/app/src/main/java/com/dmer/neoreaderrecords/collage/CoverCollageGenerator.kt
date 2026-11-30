@@ -73,7 +73,7 @@ internal object CoverCollageGenerator {
             require(covers.size <= request.width.toLong() * request.height / 64) { "当前分辨率无法容纳这些封面，请缩短周期" }
             checkCurrent()
             val digest = MessageDigest.getInstance("SHA-256")
-            digest.update("collage-render-v1|${request.width}|${request.height}|$limit|".toByteArray())
+            digest.update(request.renderKey.toByteArray())
             covers.forEach { item ->
                 checkCurrent()
                 digest.update("${item.width}|${item.height}|${if (covers.size == 1) CollageBox.FULL else item.crop}|".toByteArray())
@@ -87,7 +87,7 @@ internal object CoverCollageGenerator {
             checkCurrent()
             val single = covers.size == 1
             val ratios = covers.map { if (single) it.width.toFloat() / it.height else it.width * it.crop.width / (it.height * it.crop.height) }
-            val tiles = CoverCollageLayout.arrange(ratios, request.width, request.height)
+            val tiles = CoverCollageLayout.arrange(ratios, request.width, request.height, request.areaLimits)
             val output = Bitmap.createBitmap(request.width, request.height, Bitmap.Config.ARGB_8888)
             try {
                 val canvas = Canvas(output).apply { drawColor(Color.WHITE) }
@@ -102,7 +102,7 @@ internal object CoverCollageGenerator {
                 val missing = prepared.attempted - covers.size
                 val excluded = selected.books.size - prepared.attempted
                 val summary = "封面拼贴 ${format.format(Date(request.start))}～${format.format(Date(request.end))}：纳入${covers.size}本（上限${limit}本），缺封面跳过${missing}本，按数量未取${excluded}本，" +
-                    "${if (single) 0 else cropped}本标题裁剪，其余保留整封面；${request.width}×${request.height}" +
+                    "${if (single) 0 else cropped}本标题裁剪，其余保留整封面；面积${request.areaLimits.minPercent}%～${request.areaLimits.maxPercent}%；${request.width}×${request.height}" +
                     selected.notes.joinToString(separator = "；", prefix = if (selected.notes.isEmpty()) "" else "\n")
                 AutoRefreshLog.i(context, "Collage generated source=${request.source} books=${covers.size} limit=$limit candidates=${selected.books.size} attempted=${prepared.attempted} excluded=$excluded missing=$missing cropped=$cropped size=${request.width}x${request.height}")
                 checkCurrent()

@@ -70,4 +70,9 @@ internal object CoverCollagePolicy {
     fun confirmedDaily(confidence: String) = confidence in setOf("EXACT", "EXACT_PATH", "EXACT_API", "SNAPSHOT_DELTA", "SHELF_EVENT", "SHELF_HISTORY")
 }
 
-internal data class CollageRequest(val source: String, val start: Long, val end: Long, val width: Int, val height: Int, val maxBooks: Int = CoverCollagePolicy.DEFAULT_COUNT)
+internal data class CollageRequest(val source: String, val start: Long, val end: Long, val width: Int, val height: Int,
+    val maxBooks: Int = CoverCollagePolicy.DEFAULT_COUNT, val areaLimits: CollageAreaLimits = CollageAreaLimits.DEFAULT) {
+    /** Preserve the old signature for unchanged defaults; custom bounds must invalidate rendered output. */
+    val renderKey get() = "collage-render-v1|$width|$height|${CoverCollagePolicy.count(maxBooks)}|" +
+        if (areaLimits.isDefault) "" else "area=${areaLimits.minPercent}:${areaLimits.maxPercent}|"
+}

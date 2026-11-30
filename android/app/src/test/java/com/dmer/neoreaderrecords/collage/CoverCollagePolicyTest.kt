@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoverCollagePolicyTest {
+    @Test fun areaLimitsPreserveDefaultsAndAllowChangesInBothDirections() {
+        assertEquals(20, CollageAreaLimits.DEFAULT.minPercent)
+        assertEquals(400, CollageAreaLimits.DEFAULT.maxPercent)
+        assertEquals(CollageAreaLimits.from(5, 200), CollageRequest("DURATION", 0, 1, 1264, 1680).copy(areaLimits = CollageAreaLimits.from(5, 200)).areaLimits)
+        assertEquals(80, CollageAreaLimits.from(80, 800).minPercent)
+        assertEquals(800, CollageAreaLimits.from(80, 800).maxPercent)
+        assertEquals(1, CollageAreaLimits.from(-1, 0).minPercent)
+        assertEquals(100, CollageAreaLimits.from(-1, 0).maxPercent)
+        assertEquals(100, CollageAreaLimits.from(999, 99999).minPercent)
+        assertEquals(6000, CollageAreaLimits.from(999, 99999).maxPercent)
+    }
+
+    @Test fun customBoundsInvalidateRenderIdentityWhileDefaultsRetainTheExistingKey() {
+        val request = CollageRequest("DURATION", 0, 100, 1264, 1680)
+        assertEquals("collage-render-v1|1264|1680|20|", request.renderKey)
+        assertNotEquals(request.renderKey, request.copy(areaLimits = CollageAreaLimits.from(10, 400)).renderKey)
+        assertNotEquals(request.renderKey, request.copy(areaLimits = CollageAreaLimits.from(20, 800)).renderKey)
+    }
     private fun book(source: String, id: String, title: String = "作品 卷01", author: String? = "作者") = CollageBook(source, id, title, author, 100) { null }
     @Test fun repeatedDailyRecordsAreDeduplicatedButTheirCoverFallbacksAreRetained() {
         var attempts = 0

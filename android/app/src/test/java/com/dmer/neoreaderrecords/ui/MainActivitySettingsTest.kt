@@ -257,4 +257,28 @@ class MainActivitySettingsTest {
         assertEquals("第30本修改后\n保留换行", controller.get().field<List<EditText>>("bookNoteInputs")[29].text.toString())
         controller.pause().stop().destroy()
     }
+
+    @Test fun collageAreaLimitsPersistResetIndependentlyAndMarkPreviewStale() {
+        prefs.edit().putInt("cover_collage_min_area_percent", 5).putInt("cover_collage_max_area_percent", 800).commit()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        assertEquals(5, a.settings().collageMinAreaPercent)
+        assertEquals(800, a.settings().collageMaxAreaPercent)
+        a.field<RadioGroup>("wallpaperModeGroup").check(1205)
+        a.field<EditText>("collageMinAreaInput").setText("85")
+        a.field<EditText>("collageMaxAreaInput").setText("120")
+        assertEquals(85, prefs.getInt("cover_collage_min_area_percent", 0))
+        assertEquals(120, AutoWallpaperGenerator.collageRequest(context).areaLimits.maxPercent)
+        assertTrue(a.field<Boolean>("previewDirty"))
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        a.field<RadioGroup>("wallpaperModeGroup").check(1201)
+        assertEquals(85, a.settings().collageMinAreaPercent)
+        a.field<RadioGroup>("wallpaperModeGroup").check(1205)
+        a.window.decorView.all().filterIsInstance<Button>().single { it.text.toString().startsWith("恢复默认封面尺寸") }.performClick()
+        assertEquals(20, a.settings().collageMinAreaPercent)
+        assertEquals(400, a.settings().collageMaxAreaPercent)
+        assertEquals(37, a.settings().collageCount)
+        assertEquals(3, a.settings().topN)
+        controller.pause().stop().destroy()
+    }
 }

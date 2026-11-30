@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var minDurationInput: EditText
     private lateinit var topNInput: EditText
     private lateinit var collageCountInput: EditText
+    private lateinit var collageMinAreaInput: EditText
+    private lateinit var collageMaxAreaInput: EditText
     private lateinit var titleInput: EditText
     private lateinit var titleSizeInput: EditText
     private lateinit var bodySizeInput: EditText
@@ -297,7 +299,9 @@ class MainActivity : ComponentActivity() {
         val yAxisFixedMaxMinutes: Int,
         val titleFont: String,
         val bodyFont: String,
-        val collageCount: Int = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT
+        val collageCount: Int = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT,
+        val collageMinAreaPercent: Int = com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN,
+        val collageMaxAreaPercent: Int = com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -948,6 +952,11 @@ class MainActivity : ComponentActivity() {
 
         minDurationInput = makeInput(prefs.getInt("min_duration_minutes", 1).toString())
         topNInput = makeInput(StatisticsLayoutPolicy.topN(prefs.getInt("top_n", StatisticsLayoutPolicy.DEFAULT_TOP_N)).toString())
+        val collageLimits = com.dmer.neoreaderrecords.collage.CollageAreaLimits.from(
+            prefs.getInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MIN_PREF, com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN),
+            prefs.getInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MAX_PREF, com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX))
+        collageMinAreaInput = makeInput(collageLimits.minPercent.toString())
+        collageMaxAreaInput = makeInput(collageLimits.maxPercent.toString())
         collageCountInput = makeInput(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(prefs.getInt(
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF,
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)).toString())
@@ -1014,6 +1023,24 @@ class MainActivity : ComponentActivity() {
         val collageCountSlider = bindSlider("封面数量（拼贴密度）", collageCountInput,
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MIN_COUNT, com.dmer.neoreaderrecords.collage.CoverCollagePolicy.MAX_COUNT)
         val collageCountHint = addHint("默认20本，可选1～60本。数量越少书名越大，数量越多排布越密。按所选周期内最近阅读优先，缺封面自动顺延补齐；不足时按实际数量生成。仅用于封面拼贴，独立保存。")
+        val collageMinAreaRow = bindSlider("最小封面面积（%）", collageMinAreaInput, 1, 100)
+        val collageMaxAreaRow = bindSlider("最大封面面积（%）", collageMaxAreaInput, 100, com.dmer.neoreaderrecords.collage.CollageAreaLimits.MAX_ALLOWED)
+        val collageAreaHint = addHint("100%表示壁纸总面积÷实际封面本数。默认最小20%、最大400%，均可向更大或更小调整：最小1～100%，最大100～6000%。最小值越高，封面大小越均匀；最大值越高，越允许突出较大的封面。限制的是排版占位面积，仍保留全部已纳入封面，不重叠、不拉伸文字。")
+        val resetCollageArea = Button(this).apply {
+            text = "恢复默认封面尺寸（20% / 400%）"
+            minHeight = ui.dp(48)
+            setTextColor(Color.BLACK)
+            background = ui.border()
+            setOnClickListener {
+                isInitializingUi = true
+                try {
+                    collageMinAreaInput.setText(com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN.toString())
+                    collageMaxAreaInput.setText(com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX.toString())
+                } finally { isInitializingUi = false }
+                applySettingsPreview()
+            }
+        }
+        root.addView(resetCollageArea)
         val collageHint = addHint("封面拼贴：点击刷新预览或生成壁纸，按所选周期合并可获取的阅读／打开记录。自动裁剪主标题，定位不准时保留整封面，缺封面时跳过。按“封面数量”控制密度，不受每日格子或统计 Top N 限制。可手动生成，也可在“自动刷新”中设置触发方式。")
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
         val statsTemplateHint = addHint("说明：阅读账单显示时长、进度和图表；摘录菜单显示主厨、价格和账单合计；读书菜单显示品类、厨师、每本书备注/摘录，不显示价格，继续支持图表和条码。")
@@ -1391,7 +1418,7 @@ class MainActivity : ComponentActivity() {
             visible(coverStrategySegment, policy.cover)
             visible(fallbackEditButton, mode == "AUTO_COVER")
             fallbackEditButton.text = if (editingCoverFallback) "收起回退账单设置" else "编辑回退账单设置"
-            listOf(collageCountSlider, collageCountHint, collageHint).forEach { visible(it, policy.collage) }
+            listOf(collageCountSlider, collageCountHint, collageHint, collageMinAreaRow, collageMaxAreaRow, collageAreaHint, resetCollageArea).forEach { visible(it, policy.collage) }
             listOf(statsTemplateSegment, statsTemplateHint).forEach { visible(it, policy.statistics) }
             listOf(bookNoteModeSegment, bookNoteModeHint).forEach { visible(it, policy.bookNotes) }
             val noteCount = maxOf(StatisticsLayoutPolicy.DEFAULT_TOP_N, StatisticsLayoutPolicy.topN(topNInput.text.toString().toIntOrNull() ?: StatisticsLayoutPolicy.DEFAULT_TOP_N))
@@ -1560,13 +1587,13 @@ class MainActivity : ComponentActivity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        collageCountInput.addTextChangedListener(object : TextWatcher {
+        listOf(collageCountInput, collageMinAreaInput, collageMaxAreaInput).forEach { input -> input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (!isInitializingUi) applySettingsPreview()
             }
             override fun afterTextChanged(s: Editable?) {}
-        })
+        }) }
         topNInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -3005,6 +3032,9 @@ class MainActivity : ComponentActivity() {
         val topN = StatisticsLayoutPolicy.topN(topNInput.text.toString().trim().toIntOrNull() ?: StatisticsLayoutPolicy.DEFAULT_TOP_N)
         val collageCount = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(collageCountInput.text.toString().trim().toIntOrNull()
             ?: com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)
+        val collageLimits = com.dmer.neoreaderrecords.collage.CollageAreaLimits.from(
+            collageMinAreaInput.text.toString().toIntOrNull() ?: com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN,
+            collageMaxAreaInput.text.toString().toIntOrNull() ?: com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX)
         val weekStart = selectedWeekStartYmd.ifBlank { currentWeekStartYmd() }
         val weekEnd = selectedWeekEndYmd.ifBlank { currentWeekEndYmd() }
         val periodMode = when (periodGroup.checkedRadioButtonId) {
@@ -3127,7 +3157,7 @@ class MainActivity : ComponentActivity() {
         }
         val titleFont = fontSpec(titleFontSpinner.selectedItem?.toString() ?: "SERIF_BOLD")
         val bodyFont = fontSpec(bodyFontSpinner.selectedItem?.toString() ?: "MONO")
-        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont, collageCount)
+        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont, collageCount, collageLimits.minPercent, collageLimits.maxPercent)
     }
 
     private fun saveSettings(settings: Settings) {
@@ -3140,6 +3170,8 @@ class MainActivity : ComponentActivity() {
             .putBoolean("show_book_duration", settings.showBookDuration)
             .putInt("min_duration_minutes", settings.minDurationMinutes)
             .putInt("top_n", settings.topN)
+            .putInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MIN_PREF, settings.collageMinAreaPercent)
+            .putInt(com.dmer.neoreaderrecords.collage.CollageAreaLimits.MAX_PREF, settings.collageMaxAreaPercent)
             .putInt(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF, settings.collageCount)
             .putString("week_start", settings.weekStartYmd)
             .putString("week_end", settings.weekEndYmd)

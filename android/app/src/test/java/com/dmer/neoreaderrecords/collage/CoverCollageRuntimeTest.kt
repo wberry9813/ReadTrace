@@ -50,4 +50,15 @@ class CoverCollageRuntimeTest {
         assertEquals(60, AutoWallpaperGenerator.collageRequest(context).maxBooks)
     }
 
+    @Test fun areaLimitsUseSavedValuesWithoutChangingCountOrStatisticsTopN() {
+        val context = RuntimeEnvironment.getApplication()
+        val p = context.getSharedPreferences(AutoRefreshConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        p.edit().clear().putString("period_mode", "LAST_30_DAYS").putInt("top_n", 30).putInt(CoverCollagePolicy.COUNT_PREF, 37)
+            .putInt(CollageAreaLimits.MIN_PREF, 5).putInt(CollageAreaLimits.MAX_PREF, 800).commit()
+        val request = AutoWallpaperGenerator.collageRequest(context)
+        assertEquals(CollageAreaLimits.from(5, 800), request.areaLimits)
+        assertEquals(37, request.maxBooks)
+        assertEquals(30, p.getInt("top_n", 0))
+    }
+
 }
