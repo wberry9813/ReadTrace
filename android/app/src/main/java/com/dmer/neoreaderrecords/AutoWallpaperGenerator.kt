@@ -1874,7 +1874,7 @@ object AutoWallpaperGenerator {
     private fun cacheBookOrder(context: Context, books: List<BookItem>) {
         val p = context.getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
         val e = p.edit()
-        books.take(5).forEachIndexed { idx, book ->
+        books.take(StatisticsLayoutPolicy.MAX_TOP_N).forEachIndexed { idx, book ->
             e.putString("last_book_order_$idx", book.title)
             e.putString("last_book_author_$idx", book.author.orEmpty())
             e.putString("last_book_keys_$idx", stableBookKeys(book).joinToString("|"))
@@ -3097,7 +3097,7 @@ object AutoWallpaperGenerator {
             showAuthor = p.getBoolean("show_author", true),
             showBookDuration = p.getBoolean("show_book_duration", true),
             minDurationMinutes = p.getInt("min_duration_minutes", 1).coerceAtLeast(0),
-            topN = p.getInt("top_n", 5).coerceIn(1, 5),
+            topN = StatisticsLayoutPolicy.topN(p.getInt("top_n", StatisticsLayoutPolicy.DEFAULT_TOP_N)),
             periodMode = p.getString("period_mode", "THIS_WEEK") ?: "THIS_WEEK",
             weekStart = p.getString("week_start", currentWeekStartYmd()) ?: currentWeekStartYmd(),
             weekEnd = p.getString("week_end", currentWeekEndYmd()) ?: currentWeekEndYmd(),
@@ -3168,7 +3168,7 @@ object AutoWallpaperGenerator {
             else -> 2
         }
         val bookLines = if (noteTemplate) {
-            books.sumOf { (80f + if (!it.latestExcerptText.isNullOrBlank()) (54f + 42f * (maxExcerptLines - 1)) else 0f).toDouble() }.toFloat()
+            books.sumOf { (80f + if (!it.latestExcerptText.isNullOrBlank()) ((if (books.size > 5) 58f else 54f) + 42f * (maxExcerptLines - 1)) else 0f).toDouble() }.toFloat()
         } else {
             books.size * (80f + (if (s0.showAuthor) 42f else 0f) + (if (s0.showProgressStatus) 50f else 0f))
         }
@@ -3184,8 +3184,8 @@ object AutoWallpaperGenerator {
             if (excerptMenu) 130f else 280f
         } else 130f
         val requiredH = headerBlock + bookLines + summaryBlock + chartBlock + footerBlock + 120f
-        val fitScale = (h.toFloat() - 40f) / requiredH
-        val gs = fitScale.coerceIn(0.52f, 1f)
+        val fixedFooter = if (!hasFooterBarcode || !hasFooter) 0f else if (excerptMenu) 72f else 120f
+        val gs = StatisticsLayoutPolicy.scale(requiredH, h, books.size, fixedFooter)
         fun s(v: Float): Float = v * gs
 
         val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }

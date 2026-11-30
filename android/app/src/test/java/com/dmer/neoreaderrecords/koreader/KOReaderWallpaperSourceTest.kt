@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.dmer.neoreaderrecords.AutoRefreshConfig
 import com.dmer.neoreaderrecords.AutoWallpaperGenerator
+import com.dmer.neoreaderrecords.BooxDevicePresets
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
@@ -97,6 +98,22 @@ class KOReaderWallpaperSourceTest {
         assertTrue(result.summary, result.summary.contains("共0本，显示0本，0秒，0条"))
         assertTrue(result.summary.contains("没有阅读记录"))
         result.bitmap.recycle()
+    }
+
+    @Test fun thirtyBooksReachTheSharedRendererAndTheBackgroundSettingsDoNotClampToFive() {
+        SQLiteDatabase.openOrCreateDatabase(source, null).use { db ->
+            for (id in 3..35) {
+                db.execSQL("INSERT INTO book VALUES (?,?,?)", arrayOf(id, "第${id}本", "作者"))
+                db.execSQL("INSERT INTO page_stat_data VALUES (?,?,?)", arrayOf(id, ms("2026-08-11 12:00:00") / 1000, id * 60))
+            }
+        }
+        for (template in listOf("RECEIPT", "READING_MENU", "EXCERPT_MENU")) {
+            prefs().edit().putInt("top_n", 30).putString("stats_template", template).putString("reading_filter_mode", "ALL").commit()
+            val result = AutoWallpaperGenerator.buildKOReaderPreviewFromPrefs(context)
+            assertTrue(result.summary, result.summary.contains("共35本，显示30本"))
+            assertEquals(BooxDevicePresets.byKey(BooxDevicePresets.DEFAULT_KEY).heightPx, result.bitmap.height)
+            result.bitmap.recycle()
+        }
     }
 
     @Test fun failedPathAndUnsupportedModeSurfaceErrors() {

@@ -947,7 +947,7 @@ class MainActivity : ComponentActivity() {
         autoRefreshCheck = makeCheck(prefs.getBoolean(AutoRefreshConfig.KEY_AUTO_ENABLED, true))
 
         minDurationInput = makeInput(prefs.getInt("min_duration_minutes", 1).toString())
-        topNInput = makeInput(prefs.getInt("top_n", 5).coerceIn(1, 5).toString())
+        topNInput = makeInput(StatisticsLayoutPolicy.topN(prefs.getInt("top_n", StatisticsLayoutPolicy.DEFAULT_TOP_N)).toString())
         collageCountInput = makeInput(com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(prefs.getInt(
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.COUNT_PREF,
             com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)).toString())
@@ -1018,11 +1018,11 @@ class MainActivity : ComponentActivity() {
         val statsTemplateSegment = bindSegmented("统计壁纸模板", statsTemplateGroup, statsTemplateOptions, isVertical = true)
         val statsTemplateHint = addHint("说明：阅读账单显示时长、进度和图表；摘录菜单显示主厨、价格和账单合计；读书菜单显示品类、厨师、每本书备注/摘录，不显示价格，继续支持图表和条码。")
         val bookNoteModeSegment = bindSegmented("书单备注来源", bookNoteModeGroup, bookNoteModeOptions, isVertical = true)
-        val bookNoteModeHint = addHint("说明：手动备注按“每本书长期备注”保存。未启用阅读数据落库时按当前 NO.01~NO.05 位置保存，排序变化可能错位；启用后会尽量按书籍 key 保存，更稳定。热门划线来自微信公开热门内容，不代表你本人划线。")
+        val bookNoteModeHint = addHint("说明：手动备注按“每本书长期备注”保存，最多支持30本。未启用阅读数据落库时按当前 NO.01~NO.30 位置保存，排序变化可能错位；启用后会尽量按书籍 key 保存，更稳定。热门划线来自微信公开热门内容，不代表你本人划线。")
         val bookNoteRows = mutableListOf<View>()
         bookNoteInputs.clear()
         val savedNotePrefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
-        for (i in 0 until 5) {
+        for (i in 0 until StatisticsLayoutPolicy.MAX_TOP_N) {
             val titleForHint = savedNotePrefs.getString("last_book_order_$i", "")?.takeIf { it.isNotBlank() }
             val keyNote = (savedNotePrefs.getString("last_book_keys_$i", "") ?: "")
                 .split("|")
@@ -1068,8 +1068,8 @@ class MainActivity : ComponentActivity() {
         val readingFilterSegment = bindSegmented("书单筛选（状态）", readingFilterGroup, readingFilterOptions, isVertical = false)
         val koreaderFilterSegment = bindSegmented("KOReader书单筛选（独立保存）", koreaderReadingFilterGroup, koreaderFilterOptions, isVertical = false)
         val koreaderFilterHint = addHint("KOReader：默认全部；仅在读只含明确在读，读完与搁置、未知分开处理；仅已读完只认明确读完标记。筛选只影响书单，总时长仍统计完整周期。这里显示当前状态，不代表历史当天状态。")
-        val topNSlider = bindSlider("Top N（最多显示书籍数量）", topNInput, 1, 5)
-        addHint("说明：默认最多5本；如果底部还要显示图表和条码，3本会更宽松。")
+        val topNSlider = bindSlider("Top N（最多显示书籍数量）", topNInput, 1, StatisticsLayoutPolicy.MAX_TOP_N)
+        addHint("说明：可选1～30本，默认5本。数量较多时自动缩小排版；小屏同时显示图表、条码和备注时，减少数量会更易读。")
         val minDurationSlider = bindSlider("最小时长阈值（分钟，作用于“按阅读时长事件”）", minDurationInput, 0, 240)
         addHint("说明：小于这个时长的阅读事件会被忽略，可过滤误打开。")
 
@@ -1394,7 +1394,8 @@ class MainActivity : ComponentActivity() {
             listOf(collageCountSlider, collageCountHint, collageHint).forEach { visible(it, policy.collage) }
             listOf(statsTemplateSegment, statsTemplateHint).forEach { visible(it, policy.statistics) }
             listOf(bookNoteModeSegment, bookNoteModeHint).forEach { visible(it, policy.bookNotes) }
-            bookNoteRows.forEach { visible(it, policy.bookNotes && bookNoteModeGroup.checkedRadioButtonId != 3201) }
+            val noteCount = maxOf(StatisticsLayoutPolicy.DEFAULT_TOP_N, StatisticsLayoutPolicy.topN(topNInput.text.toString().toIntOrNull() ?: StatisticsLayoutPolicy.DEFAULT_TOP_N))
+            bookNoteRows.forEachIndexed { index, row -> visible(row, policy.bookNotes && bookNoteModeGroup.checkedRadioButtonId != 3201 && index < noteCount) }
             listOf(calendarTemplateSegment, calendarTemplateHint, calendarStackOrderSegment, calendarStackOrderHint).forEach { visible(it, policy.calendar) }
             listOf(calendarFeatureBookRuleSegment, calendarFeatureBookRuleHint).forEach { visible(it, policy.calendarFeature) }
             visible(coverFitSegment, policy.cover)
@@ -3001,7 +3002,7 @@ class MainActivity : ComponentActivity() {
         val showAuthor = showAuthorCheck.isChecked
         val showBookDuration = showBookDurationCheck.isChecked
         val minDurationMinutes = minDurationInput.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 1
-        val topN = topNInput.text.toString().trim().toIntOrNull()?.coerceIn(1, 5) ?: 5
+        val topN = StatisticsLayoutPolicy.topN(topNInput.text.toString().trim().toIntOrNull() ?: StatisticsLayoutPolicy.DEFAULT_TOP_N)
         val collageCount = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.count(collageCountInput.text.toString().trim().toIntOrNull()
             ?: com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT)
         val weekStart = selectedWeekStartYmd.ifBlank { currentWeekStartYmd() }
@@ -3191,7 +3192,7 @@ class MainActivity : ComponentActivity() {
     private fun saveBookNotesFromUi() {
         if (bookNoteInputs.isEmpty()) return
         val prefs = getSharedPreferences("wallpaper_settings", Context.MODE_PRIVATE)
-        for (i in 0 until 5) {
+        for (i in bookNoteInputs.indices) {
             val note = bookNoteInputs.getOrNull(i)?.text?.toString()?.trim().orEmpty()
             val title = prefs.getString("last_book_order_$i", "") ?: ""
             val author = prefs.getString("last_book_author_$i", "") ?: ""

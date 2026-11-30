@@ -234,4 +234,27 @@ class MainActivitySettingsTest {
         assertEquals(startupQueries, provider.queries)
         controller.pause().stop().destroy()
     }
+
+    @Test fun topNThirtyAndTheThirtiethNotePersistWithoutChangingCollageDensity() {
+        prefs.edit().putInt("top_n", 30).putString("book_note_29", "保留第30本备注").commit()
+        var controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        assertEquals(30, a.settings().topN)
+        assertEquals(37, a.settings().collageCount)
+        val notes = a.field<List<EditText>>("bookNoteInputs")
+        assertEquals(30, notes.size)
+        assertEquals("保留第30本备注", notes[29].text.toString())
+        val thirtiethEditor = a.window.decorView.all().filterIsInstance<EditText>().single { it.contentDescription == "NO.30 备注" }
+        assertEquals(View.VISIBLE, (thirtiethEditor.parent as View).visibility)
+        notes[29].setText("第30本修改后\n保留换行")
+        assertEquals("第30本修改后\n保留换行", prefs.getString("book_note_29", ""))
+        a.field<EditText>("topNInput").setText("999")
+        assertEquals(30, a.settings().topN)
+        assertEquals(30, prefs.getInt("top_n", 0))
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertEquals(30, controller.get().settings().topN)
+        assertEquals("第30本修改后\n保留换行", controller.get().field<List<EditText>>("bookNoteInputs")[29].text.toString())
+        controller.pause().stop().destroy()
+    }
 }
