@@ -12,8 +12,9 @@ android {
         applicationId "com.dmer.neoreaderrecords"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 110
-        versionName "1.0.7"
+        versionCode 111
+        versionName "1.0.8"
+        testInstrumentationRunner "com.dmer.neoreaderrecords.Ui108Instrumentation"
         resConfigs "en", "zh-rCN", "zh-rTW"
     }
     signingConfigs {
@@ -27,6 +28,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            applicationIdSuffix ".ui108preview"
         }
         release {
             signingConfig signingConfigs.debug
