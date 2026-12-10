@@ -27,6 +27,12 @@ internal class InkPageLayout(context: Context) : LinearLayout(context) {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Request fresh system-bar bounds after attachment, including recreated phone windows.
+        ViewCompat.requestApplyInsets(this)
+    }
+
     private fun updateSpacing(measuredWidth: Int) {
         val density = resources.displayMetrics.density
         val availableWidth = (measuredWidth - systemBars.left - systemBars.right).coerceAtLeast(0)

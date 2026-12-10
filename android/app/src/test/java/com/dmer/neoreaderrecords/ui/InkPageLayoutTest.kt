@@ -1,6 +1,8 @@
 package com.dmer.neoreaderrecords.ui
 
 import android.content.res.Configuration
+import android.app.Activity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -9,11 +11,13 @@ import android.widget.LinearLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -115,5 +119,40 @@ class InkPageLayoutTest {
         assertTrue(page.paddingRight >= ui.dp(6 + 20))
         assertTrue(page.paddingTop >= ui.dp(24 + 12))
         assertTrue(page.paddingBottom >= ui.dp(240 + 12))
+    }
+
+    @Test @Config(sdk = [33]) fun attachedPhoneNavigationRemainsTouchableWhenSystemBarsChange() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        val page = InkPageLayout(activity)
+        val ui = InkSettingsLayout(activity, true)
+        var clicks = 0
+        val nav = ui.choices("", listOf(1 to "壁纸设置", 2 to "通用设置", 3 to "预览"), { 1 }, { if (it == 2) clicks++ })
+        (nav.parent as? ViewGroup)?.removeView(nav)
+        page.addView(nav)
+        page.addView(View(activity), LinearLayout.LayoutParams(-1, 0, 1f))
+        activity.setContentView(page)
+        for ((index, top) in listOf(24, 52, 0, 32).withIndex()) {
+            ViewCompat.dispatchApplyWindowInsets(page, WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, ui.dp(top), 0, ui.dp(24)))
+                .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(ui.dp(if (index == 3) 32 else 0), 0, 0, 0))
+                .build())
+            layout(page, ui.dp(if (index == 3) 700 else 360), ui.dp(800))
+            assertTrue(nav.top >= ui.dp(top + 12))
+            assertTrue(page.paddingTop < ui.dp(top + 13)) // no double-added status-bar padding
+            val button = nav.all().filterIsInstance<Button>()[1]
+            val bounds = android.graphics.Rect()
+            button.getDrawingRect(bounds)
+            page.offsetDescendantRectToMyCoords(button, bounds)
+            assertTrue(bounds.top >= ui.dp(top))
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(1, 2, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                try { page.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(index + 1, clicks)
+        }
+        controller.pause().stop().destroy()
     }
 }
