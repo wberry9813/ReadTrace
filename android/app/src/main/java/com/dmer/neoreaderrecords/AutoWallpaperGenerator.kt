@@ -3237,7 +3237,10 @@ object AutoWallpaperGenerator {
             if (noteTemplate) {
                 drawFittedText(c, book.author ?: "未知", plan.authorX, row.titleY, h1, plan.authorWidth, Paint.Align.CENTER, .62f)
                 if (excerptMenu) drawFittedText(c, book.menuPriceText ?: "¥1", plan.priceX, row.titleY, h1, plan.priceWidth, Paint.Align.CENTER)
+                val excerptClip = c.save()
+                c.clipRect(titleX, 0f, titleX + plan.titleWidth, h.toFloat())
                 row.excerpt.forEachIndexed { i, value -> c.drawText(value, titleX, row.detailYs[i], excerptPaint) }
+                c.restoreToCount(excerptClip)
             } else {
                 drawFittedText(c, "1", plan.qtyX, row.titleY, h1, s(84f), Paint.Align.CENTER)
                 drawFittedText(c, "本", plan.unitX, row.titleY, h1, s(84f), Paint.Align.CENTER)
@@ -3341,7 +3344,15 @@ object AutoWallpaperGenerator {
         }
         fitted = ellipsizeToWidth(fitted, paint, maxWidth)
         paint.textAlign = align
+        val clipLeft = when (align) {
+            Paint.Align.CENTER -> x - maxWidth / 2
+            Paint.Align.RIGHT -> x - maxWidth
+            else -> x
+        }
+        val clip = canvas.save()
+        canvas.clipRect(clipLeft, 0f, clipLeft + maxWidth, canvas.height.toFloat())
         canvas.drawText(fitted, x, y, paint)
+        canvas.restoreToCount(clip)
         paint.textSize = originalTextSize
         paint.textAlign = originalAlign
     }

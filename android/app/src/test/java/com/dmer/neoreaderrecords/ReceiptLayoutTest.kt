@@ -131,6 +131,26 @@ class ReceiptLayoutTest {
                     bitmap.getPixels(blank, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height / 4 - 1)
                     assertTrue("Top quarter must remain blank", blank.all { it == android.graphics.Color.WHITE })
                 }
+                if (template == "EXCERPT_MENU") {
+                    val count = if (name == "thirty-books") 30 else 5
+                    val bodySize = if (name == "excerpt-60") 60f else 48f
+                    val bodyFace = WallpaperTypefaceLoader.resolve(context, "MONO", false)
+                    val titleFace = WallpaperTypefaceLoader.resolve(context, "SERIF_BOLD", true)
+                    val p = ReceiptLayout.create(1080, 2344, ReceiptLayoutOptions.read(prefs), bodySize, 74f, 46f,
+                        bodyFace, titleFace, List(count) { if (it % 5 == 3) "" else "摘：$longExcerpt" }, true,
+                        if (count > 5) 2 else 3, true, true, true, footer != "NONE", footer == "BARCODE",
+                        true, footer == "BARCODE", false)
+                    val left = kotlin.math.ceil(p.titleX + p.titleWidth).toInt() + 2
+                    val right = kotlin.math.floor(p.authorX - p.authorWidth / 2).toInt() - 2
+                    val title = ReceiptLayout.paint(bodySize * 1.35f * p.scale, Typeface.create(bodyFace, Typeface.BOLD))
+                    if (right > left) for (row in p.rows) {
+                        val top = (row.titleY + title.ascent()).toInt().coerceAtLeast(0)
+                        val bottom = kotlin.math.ceil(row.bottom).toInt().coerceAtMost(bitmap.height)
+                        val gap = IntArray((right - left) * (bottom - top))
+                        bitmap.getPixels(gap, 0, right - left, left, top, right - left, bottom - top)
+                        assertTrue("Text painted across its column in $name", gap.all { it == android.graphics.Color.WHITE })
+                    }
+                }
             } finally { bitmap.recycle() }
         }
         assertNotEquals(keyBefore, AutoWallpaperGenerator.koReaderSettingsKey(context))
