@@ -8,11 +8,14 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.EditText
 import android.widget.RadioGroup
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Constructed data only. The caller must restore the isolated app's preferences after testing. */
 internal object ReceiptFeatureChecks {
@@ -27,6 +30,26 @@ internal object ReceiptFeatureChecks {
         fun scrollInput(label: String) {
             val editor = all(activity.window.decorView).filterIsInstance<EditText>().single { it.contentDescription == label }
             editor.requestRectangleOnScreen(Rect(0, 0, editor.width, editor.height), true)
+        }
+        fun settleAndScroll(label: String) {
+            val laidOut = CountDownLatch(1)
+            ui {
+                val root = activity.window.decorView
+                root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        root.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                        laidOut.countDown()
+                    }
+                })
+                root.requestLayout()
+            }
+            check(laidOut.await(5, TimeUnit.SECONDS)) { "Settings did not finish layout" }
+            ui { scrollInput(label) }
+            ui {
+                val editor = all(activity.window.decorView).filterIsInstance<EditText>().single { it.contentDescription == label }
+                val visible = Rect()
+                check(editor.getGlobalVisibleRect(visible) && visible.height() >= editor.height - 1) { "New control is not visible: $label" }
+            }
         }
         fun nav(tag: String) = activity.window.decorView.findViewWithTag<View>(tag)
         val center = IntArray(2)
@@ -50,9 +73,9 @@ internal object ReceiptFeatureChecks {
         ui {
             field<RadioGroup>("booxDevicePresetGroup").check(1301)
             field<EditText>("customDeviceNameInput").setText("构造测试手机")
-            scrollInput("设备显示名称（可选）")
         }
         check(prefs.getString(ReceiptLayoutOptions.DEVICE_NAME_KEY, "") == "构造测试手机")
+        settleAndScroll("设备显示名称（可选）")
         shot("custom-device-name")
         ui {
             nav("nav:settings").performClick()
@@ -60,9 +83,9 @@ internal object ReceiptFeatureChecks {
             field<EditText>("receiptTopSpaceInput").setText("25")
             field<EditText>("receiptLineSpacingInput").setText("160")
             field<EditText>("receiptBookSpacingInput").setText("180")
-            scrollInput("文字行距（%）")
         }
         check(ReceiptLayoutOptions.read(prefs) == ReceiptLayoutOptions.from(25, 160, 180))
+        settleAndScroll("书籍间距（%）")
         shot("receipt-spacing")
         val owner = AutoWallpaperGenerator::class.java
         val bookType = owner.declaredClasses.single { it.simpleName == "BookItem" }
