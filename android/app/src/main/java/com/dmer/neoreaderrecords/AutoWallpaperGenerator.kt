@@ -162,7 +162,9 @@ object AutoWallpaperGenerator {
         val yAxisMode: String,
         val yAxisFixedMaxMinutes: Int,
         val titleFont: String,
-        val bodyFont: String
+        val bodyFont: String,
+        val receiptLayout: ReceiptLayoutOptions,
+        val customDeviceName: String
     )
 
     data class PreviewResult(val bitmap: Bitmap, val summary: String, val dataSignature: String? = null)
@@ -1443,7 +1445,7 @@ object AutoWallpaperGenerator {
 
     private fun resolveWallpaperSize(s: AutoSettings): WallpaperSize {
         return if (s.booxDevicePreset == BooxDevicePresets.CUSTOM_KEY) {
-            WallpaperSize("自定义", s.customWallpaperWidth.coerceIn(300, 4000), s.customWallpaperHeight.coerceIn(300, 4000))
+            WallpaperSize(ReceiptLayoutOptions.deviceLabel(s.customDeviceName), s.customWallpaperWidth.coerceIn(300, 4000), s.customWallpaperHeight.coerceIn(300, 4000))
         } else {
             val preset = BooxDevicePresets.byKey(s.booxDevicePreset)
             WallpaperSize(preset.label, preset.widthPx, preset.heightPx)
@@ -3137,7 +3139,9 @@ object AutoWallpaperGenerator {
             yAxisMode = p.getString("y_axis_mode", "AUTO") ?: "AUTO",
             yAxisFixedMaxMinutes = p.getInt("y_axis_fixed_max_minutes", 300).coerceIn(1, 2000),
             titleFont = p.getString("title_font", "SERIF_BOLD") ?: "SERIF_BOLD",
-            bodyFont = p.getString("body_font", "MONO") ?: "MONO"
+            bodyFont = p.getString("body_font", "MONO") ?: "MONO",
+            receiptLayout = ReceiptLayoutOptions.read(p),
+            customDeviceName = ReceiptLayoutOptions.deviceName(p.getString(ReceiptLayoutOptions.DEVICE_NAME_KEY, "").orEmpty())
         )
     }
 
@@ -3171,30 +3175,23 @@ object AutoWallpaperGenerator {
             books.size <= 5 -> 3
             else -> 2
         }
-        val bookLines = if (noteTemplate) {
-            books.sumOf { (80f + if (!it.latestExcerptText.isNullOrBlank()) ((if (books.size > 5) 58f else 54f) + 42f * (maxExcerptLines - 1)) else 0f).toDouble() }.toFloat()
-        } else {
-            books.size * (80f + (if (s0.showAuthor) 42f else 0f) + (if (s0.showProgressStatus) 50f else 0f))
-        }
-        val headerBlock = 110f + 30f + 250f + 48f + 28f
         val hasFooterNote = footerNoteText.isNotBlank() && s0.footerMode != "BARCODE_ONLY"
         val hasFooterBarcode = s0.footerMode == "BARCODE" || s0.footerMode == "BARCODE_ONLY"
         val hasFooter = s0.footerMode != "NONE" && (hasFooterNote || hasFooterBarcode)
         val hasExcerptMenuBarcodeFooter = excerptMenu && s0.footerMode == "BARCODE" && hasFooter
-        val summaryBlock = if (hasExcerptMenuBarcodeFooter) 30f + 52f + 54f + 30f else 30f + 60f + 50f
         val drawChart = s0.showChart && !excerptMenu
-        val chartBlock = if (drawChart) 260f else 0f
-        val footerBlock = if (!hasFooter) 0f else if (hasFooterBarcode) {
-            if (excerptMenu) 130f else 280f
-        } else 130f
-        val requiredH = headerBlock + bookLines + summaryBlock + chartBlock + footerBlock + 120f
-        val fixedFooter = if (!hasFooterBarcode || !hasFooter) 0f else if (excerptMenu) 72f else 120f
-        val gs = StatisticsLayoutPolicy.scale(requiredH, h, books.size, fixedFooter)
+        val titleFace = resolveTypeface(context, s0.titleFont, true)
+        val bodyFace = resolveTypeface(context, s0.bodyFont, false)
+        val prefix = if (readingMenu && s0.bookNoteMode == "MANUAL") "" else "摘："
+        val plan = ReceiptLayout.create(w, h, s0.receiptLayout, s0.receiptBodySize,
+            s0.receiptTitleSize, s0.serialNumberSize, bodyFace, titleFace,
+            books.map { it.latestExcerptText?.trim()?.takeIf(String::isNotBlank)?.let { text -> "$prefix$text" }.orEmpty() },
+            noteTemplate, maxExcerptLines, s0.showAuthor, s0.showProgressStatus,
+            excerptMenu, hasFooter, hasFooterBarcode, hasFooterNote, hasExcerptMenuBarcodeFooter, drawChart)
+        val gs = plan.scale
         fun s(v: Float): Float = v * gs
 
         val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-        val titleFace = resolveTypeface(context, s0.titleFont, true)
-        val bodyFace = resolveTypeface(context, s0.bodyFont, false)
         val titlePaint = Paint(black).apply { textSize = s(s0.receiptTitleSize); typeface = titleFace }
         val h1 = Paint(black).apply { textSize = s((s0.receiptBodySize * 1.35f).coerceIn(24f, 90f)); typeface = Typeface.create(bodyFace, Typeface.BOLD) }
         val serialNumberPaint = Paint(black).apply { textSize = s(s0.serialNumberSize); typeface = Typeface.create(bodyFace, Typeface.BOLD) }
@@ -3203,210 +3200,116 @@ object AutoWallpaperGenerator {
         val excerptPaint = Paint(black).apply { textSize = s((s0.receiptBodySize * 0.98f).coerceIn(18f, 64f)); typeface = bodyFace }
         val line = Paint(black).apply { strokeWidth = s(3f) }
 
-        val leftMargin = s(60f)
-        val rightMargin = s(60f)
-        val rightEdge = w - rightMargin
-        val summaryWidth = maxOf(s(380f), w * 0.46f)
-            .coerceAtMost((w - leftMargin - rightMargin - s(280f)).coerceAtLeast(w * 0.34f))
+        val leftMargin = plan.left
+        val rightEdge = plan.right
+        val summaryWidth = (rightEdge - leftMargin) * .46f
         val summaryLeft = rightEdge - summaryWidth
-        val leftInfoMaxWidth = (summaryLeft - leftMargin - s(24f)).coerceAtLeast(w * 0.35f)
-        val noX = leftMargin
-        val titleX = s(260f)
-        val qtyX = w - s(260f)
-        val unitX = w - s(140f)
-        val chefX = w - s(245f)
-        val priceX = w - s(85f)
-        val titleColumnMaxWidth = if (noteTemplate) {
-            (chefX - titleX - s(52f)).coerceAtLeast(s(160f))
-        } else {
-            (qtyX - titleX - s(28f)).coerceAtLeast(s(160f))
-        }
-        val excerptColumnMaxWidth = if (noteTemplate) {
-            (chefX - titleX - s(52f)).coerceAtLeast(s(160f))
-        } else {
-            (rightEdge - titleX).coerceAtLeast(s(180f))
-        }
-
-        var y = s(110f)
-        drawFittedText(c, s0.receiptTitle, rightEdge, y, titlePaint, summaryWidth, Paint.Align.RIGHT, 0.62f)
-        y += s(30f)
-        val serialBaseY = y + s(40f)
+        val leftInfoMaxWidth = (summaryLeft - leftMargin - s(24f)).coerceAtLeast(1f)
+        val titleX = plan.titleX
+        drawFittedText(c, s0.receiptTitle, rightEdge, plan.headingY, titlePaint, summaryWidth, Paint.Align.RIGHT, .62f)
         val serialPrefix = "单号: "
-        val serialValue = resolveSerialNumber(s0)
-        c.drawText(serialPrefix, leftMargin, serialBaseY, h1)
+        c.drawText(serialPrefix, leftMargin, plan.serialY, h1)
         val prefixWidth = h1.measureText(serialPrefix)
-        drawFittedText(c, serialValue, leftMargin + prefixWidth, serialBaseY, serialNumberPaint, (summaryLeft - leftMargin - prefixWidth - s(24f)).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.7f)
-        drawFittedText(c, "操作编号: ${System.currentTimeMillis().toString().takeLast(6)}", leftMargin, y + s(95f), text, leftInfoMaxWidth, Paint.Align.LEFT, 0.78f)
-        drawFittedText(c, "时间: ${fmt(rangeStart)} - ${fmt(rangeEnd)}", leftMargin, y + s(145f), text, leftInfoMaxWidth, Paint.Align.LEFT, 0.78f)
-        drawFittedText(c, "设备: ${wallpaperSize.label}", leftMargin, y + s(195f), text, leftInfoMaxWidth, Paint.Align.LEFT, 0.78f)
-        drawFittedText(c, "时长: ${formatDuration(stats.totalMs, s0.timeUnit)}", rightEdge, y + s(145f), h1, summaryWidth, Paint.Align.RIGHT, 0.76f)
-        drawFittedText(c, "书籍: ${books.size}", rightEdge, y + s(195f), text, summaryWidth, Paint.Align.RIGHT, 0.78f)
-
-        y += s(250f)
-        c.drawLine(s(40f), y, w - s(40f), y, line)
-        y += s(48f)
-        if (readingMenu) drawFittedText(c, "品类", titleX, y, text, titleColumnMaxWidth, Paint.Align.LEFT, 0.8f) else c.drawText("品类", noX, y, text)
+        drawFittedText(c, resolveSerialNumber(s0), leftMargin + prefixWidth, plan.serialY, serialNumberPaint,
+            (summaryLeft - leftMargin - prefixWidth - s(24f)).coerceAtLeast(1f), Paint.Align.LEFT, .7f)
+        drawFittedText(c, "操作编号: ${System.currentTimeMillis().toString().takeLast(6)}", leftMargin, plan.metaYs[0], text, leftInfoMaxWidth)
+        drawFittedText(c, "时间: ${fmt(rangeStart)} - ${fmt(rangeEnd)}", leftMargin, plan.metaYs[1], text, leftInfoMaxWidth)
+        drawFittedText(c, "设备: ${wallpaperSize.label}", leftMargin, plan.metaYs[2], text, leftInfoMaxWidth)
+        drawFittedText(c, "时长: ${formatDuration(stats.totalMs, s0.timeUnit)}", rightEdge, plan.metaYs[1], h1, summaryWidth, Paint.Align.RIGHT, .76f)
+        drawFittedText(c, "书籍: ${books.size}", rightEdge, plan.metaYs[2], text, summaryWidth, Paint.Align.RIGHT)
+        fun rule(y: Float) = c.drawLine(s(40f), y, w - s(40f), y, line)
+        rule(plan.headerRule)
+        c.drawText("品类", if (readingMenu) titleX else leftMargin, plan.columnY, text)
         if (noteTemplate) {
-            drawFittedText(c, "主厨", chefX, y, text, s(190f), Paint.Align.CENTER, 0.8f)
-            if (excerptMenu) drawFittedText(c, "价格", priceX, y, text, s(90f), Paint.Align.CENTER, 0.8f)
+            drawFittedText(c, "主厨", plan.authorX, plan.columnY, text, plan.authorWidth, Paint.Align.CENTER)
+            if (excerptMenu) drawFittedText(c, "价格", plan.priceX, plan.columnY, text, plan.priceWidth, Paint.Align.CENTER)
         } else {
-            drawFittedText(c, "数量", qtyX, y, text, s(84f), Paint.Align.CENTER, 0.8f)
-            drawFittedText(c, "单位", unitX, y, text, s(84f), Paint.Align.CENTER, 0.8f)
+            drawFittedText(c, "数量", plan.qtyX, plan.columnY, text, s(84f), Paint.Align.CENTER)
+            drawFittedText(c, "单位", plan.unitX, plan.columnY, text, s(84f), Paint.Align.CENTER)
         }
-        y += s(28f)
-        c.drawLine(s(40f), y, w - s(40f), y, line)
+        rule(plan.columnRule)
         if (s0.sourceMode != "KOREADER") cacheBookOrder(context, books)
-
-        books.forEachIndexed { idx, b ->
-            y += s(80f)
-            c.drawText("NO.${(idx + 1).toString().padStart(2, '0')}", noX, y, h1)
-            val displayTitle = b.sourceLabel?.let { "${b.title}（$it）" } ?: b.title
-            drawFittedText(c, displayTitle, titleX, y, h1, titleColumnMaxWidth, Paint.Align.LEFT, 0.68f)
+        books.forEachIndexed { index, book ->
+            val row = plan.rows[index]
+            c.drawText("NO.${(index + 1).toString().padStart(2, '0')}", leftMargin, row.titleY, h1)
+            val displayTitle = book.sourceLabel?.let { "${book.title}（$it）" } ?: book.title
+            drawFittedText(c, displayTitle, titleX, row.titleY, h1, plan.titleWidth, Paint.Align.LEFT, .68f)
             if (noteTemplate) {
-                drawFittedText(c, b.author ?: "未知", chefX, y, h1, s(215f), Paint.Align.CENTER, 0.62f)
-                if (excerptMenu) drawFittedText(c, b.menuPriceText ?: "¥1", priceX, y, h1, s(90f), Paint.Align.CENTER, 0.72f)
-                val excerpt = b.latestExcerptText?.trim().orEmpty()
-                if (excerpt.isNotBlank()) {
-                    y += s(58f)
-                    val prefix = if (readingMenu && s0.bookNoteMode == "MANUAL") "" else "摘："
-                    y = drawMultiLineText(c, "$prefix$excerpt", titleX, y, excerptPaint, excerptColumnMaxWidth, s(42f), maxExcerptLines)
-                }
+                drawFittedText(c, book.author ?: "未知", plan.authorX, row.titleY, h1, plan.authorWidth, Paint.Align.CENTER, .62f)
+                if (excerptMenu) drawFittedText(c, book.menuPriceText ?: "¥1", plan.priceX, row.titleY, h1, plan.priceWidth, Paint.Align.CENTER)
+                row.excerpt.forEachIndexed { i, value -> c.drawText(value, titleX, row.detailYs[i], excerptPaint) }
             } else {
-                drawFittedText(c, "1", qtyX, y, h1, s(84f), Paint.Align.CENTER, 0.8f)
-                drawFittedText(c, "本", unitX, y, h1, s(84f), Paint.Align.CENTER, 0.8f)
-                if (s0.showAuthor) {
-                    y += s(42f)
-                    drawFittedText(c, "作者:${b.author ?: "未知"}", titleX, y, mono, (rightEdge - titleX).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.78f)
-                }
+                drawFittedText(c, "1", plan.qtyX, row.titleY, h1, s(84f), Paint.Align.CENTER)
+                drawFittedText(c, "本", plan.unitX, row.titleY, h1, s(84f), Paint.Align.CENTER)
+                var detail = 0
+                if (s0.showAuthor) drawFittedText(c, "作者:${book.author ?: "未知"}", titleX, row.detailYs[detail++], mono, rightEdge - titleX)
                 if (s0.showProgressStatus) {
-                    y += s(50f)
-                    val st = b.statusText ?: WeReadBookStatusPolicy.label(b.status)
-                    val value = b.progressText ?: formatProgress(b.progress, s0.progressMode)
-                    val duration = if (s0.showBookDuration && !b.durationText.isNullOrBlank()) "  时长:${b.durationText}" else ""
-                    drawFittedText(c, "进度:$value  状态:$st$duration", titleX, y, mono, (rightEdge - titleX).coerceAtLeast(s(180f)), Paint.Align.LEFT, 0.78f)
+                    val status = book.statusText ?: WeReadBookStatusPolicy.label(book.status)
+                    val value = book.progressText ?: formatProgress(book.progress, s0.progressMode)
+                    val duration = if (s0.showBookDuration && !book.durationText.isNullOrBlank()) "  时长:${book.durationText}" else ""
+                    drawFittedText(c, "进度:$value  状态:$status$duration", titleX, row.detailYs[detail], mono, rightEdge - titleX)
                 }
             }
         }
-
-        y += s(30f)
-        c.drawLine(s(40f), y, w - s(40f), y, line)
-        if (hasExcerptMenuBarcodeFooter) {
-            y += s(52f)
-            if (hasFooterNote) drawFittedText(c, "整单备注：$footerNoteText", leftMargin, y, mono, (rightEdge - leftMargin), Paint.Align.LEFT, 0.72f)
-            if (excerptMenu) {
-                y += s(54f)
-                drawFittedText(c, "账单合计: ${menuTotalPriceText(books)}", rightEdge, y, h1, (w * 0.56f), Paint.Align.RIGHT, 0.66f)
-            }
-        } else if (excerptMenu) {
-            y += s(60f)
-            drawFittedText(c, "账单合计: ${menuTotalPriceText(books)}", rightEdge, y, h1, (w * 0.54f), Paint.Align.RIGHT, 0.72f)
+        rule(plan.summaryRule)
+        plan.summaryNoteY?.let { drawFittedText(c, "整单备注：$footerNoteText", leftMargin, it, mono, rightEdge - leftMargin) }
+        if (excerptMenu) {
+            drawFittedText(c, "账单合计: ${menuTotalPriceText(books)}", rightEdge, plan.totalY, h1, w * .54f, Paint.Align.RIGHT)
         } else {
-            y += s(60f)
-            val avgDiv = stats.points.size.coerceAtLeast(1)
-            drawFittedText(c, "日均: ${String.format(Locale.US, "%.0f分钟", stats.totalMs / avgDiv.toDouble() / 60000.0)}", leftMargin, y, h1, (w * 0.38f), Paint.Align.LEFT, 0.72f)
-            drawFittedText(c, "本期合计: ${formatDuration(stats.totalMs, s0.timeUnit)}", rightEdge, y, h1, (w * 0.54f), Paint.Align.RIGHT, 0.72f)
+            val avg = stats.totalMs / stats.points.size.coerceAtLeast(1).toDouble() / 60000.0
+            drawFittedText(c, "日均: ${String.format(Locale.US, "%.0f分钟", avg)}", leftMargin, plan.totalY, h1, w * .38f)
+            drawFittedText(c, "本期合计: ${formatDuration(stats.totalMs, s0.timeUnit)}", rightEdge, plan.totalY, h1, w * .54f, Paint.Align.RIGHT)
         }
-
-        y += if (hasExcerptMenuBarcodeFooter) s(26f) else s(50f)
-        val footerReserved = if (!hasFooter) 0f else if (hasFooterBarcode) {
-            if (excerptMenu) s(118f) else s(260f)
-        } else s(120f)
-        val bottomSafe = (h - s(56f)).toFloat()
-        val availableChartH = ((bottomSafe - footerReserved - s(24f)) - y).coerceAtLeast(s(70f))
-        val maxChartBottom = y + availableChartH
-        var chartBottomUsed = y
-
         if (drawChart) {
             val chartLeft = s(80f)
-            val chartRight = (w - s(80f)).toFloat()
-            val chartTop = y
-            val desiredChartH = s(220f)
-            val chartBottom = (chartTop + desiredChartH).coerceAtMost(maxChartBottom)
-            chartBottomUsed = chartBottom
-
+            val chartRight = w - s(80f)
+            val top = plan.chartTop
+            val bottom = plan.chartBottom
             val autoMax = (stats.points.maxOrNull() ?: 1L).toFloat().coerceAtLeast(1f)
-            val max = if (s0.yAxisMode == "FIXED") (s0.yAxisFixedMaxMinutes * 60000f).coerceAtLeast(1f) else autoMax
-            val peakIdx = stats.points.indices.maxByOrNull { stats.points[it] } ?: 0
-
-            c.drawLine(chartLeft, chartBottom, chartRight, chartBottom, line)
-            c.drawLine(chartLeft, chartTop, chartLeft, chartBottom, line)
+            val maximum = if (s0.yAxisMode == "FIXED") (s0.yAxisFixedMaxMinutes * 60000f).coerceAtLeast(1f) else autoMax
+            val peak = stats.points.indices.maxByOrNull { stats.points[it] }
+            c.drawLine(chartLeft, top, chartLeft, bottom, line)
+            c.drawLine(chartLeft, bottom, chartRight, bottom, line)
             var prevX = 0f
             var prevY = 0f
-            val n = stats.points.size.coerceAtLeast(1)
-
-            for (i in 0 until n) {
-                val x = if (n == 1) (chartLeft + chartRight) / 2f else chartLeft + i * (chartRight - chartLeft) / (n - 1).toFloat()
-                val yv = chartBottom - StatisticsLayoutPolicy.chartFraction(stats.points[i], max) * (chartBottom - chartTop)
+            stats.points.forEachIndexed { i, value ->
+                val n = stats.points.size
+                val x = if (n == 1) (chartLeft + chartRight) / 2 else chartLeft + i * (chartRight - chartLeft) / (n - 1)
+                val y = bottom - StatisticsLayoutPolicy.chartFraction(value, maximum) * (bottom - top)
                 if (s0.chartStyleMode == "BAR") {
-                    val bw = (s(24f)).coerceAtMost((chartRight - chartLeft) / n * 0.7f)
-                    c.drawRect(x - bw / 2f, yv, x + bw / 2f, chartBottom, black)
+                    val bw = s(24f).coerceAtMost((chartRight - chartLeft) / n * .7f)
+                    c.drawRect(x - bw / 2, y, x + bw / 2, bottom, black)
                 } else {
-                    c.drawCircle(x, yv, s(5f), black)
-                    if (i > 0) c.drawLine(prevX, prevY, x, yv, line)
+                    c.drawCircle(x, y, s(5f), black)
+                    if (i > 0) c.drawLine(prevX, prevY, x, y, line)
                 }
-                val label = stats.labels.getOrNull(i) ?: ""
-                if (shouldShowLabel(i, n)) {
-                    c.drawText(label, x - s((label.length * 8).toFloat()), chartBottom + s(42f), mono)
-                }
-                if (s0.showPeakLabel && i == peakIdx) {
-                    c.drawText(String.format(Locale.US, "%.0f分", stats.points[i] / 60000.0), x - s(28f), yv - s(14f), mono)
-                }
-                prevX = x
-                prevY = yv
+                val label = stats.labels.getOrNull(i).orEmpty()
+                if (shouldShowLabel(i, n)) drawFittedText(c, label, x.coerceIn(leftMargin + s(60f), rightEdge - s(60f)),
+                    bottom + s(16f) - mono.ascent(), mono, s(120f), Paint.Align.CENTER)
+                if (s0.showPeakLabel && i == peak) drawFittedText(c, String.format(Locale.US, "%.0f分", value / 60000.0),
+                    x.coerceIn(leftMargin + s(60f), rightEdge - s(60f)), y - s(14f), mono, s(120f), Paint.Align.CENTER)
+                prevX = x; prevY = y
             }
-            y = chartBottom + s(56f)
         }
-
         if (hasFooter) {
-            val baseY = if (drawChart) (chartBottomUsed + s(64f)) else if (hasExcerptMenuBarcodeFooter) y else (y + s(16f))
-            c.drawLine(s(40f), baseY, w - s(40f), baseY, line)
+            rule(plan.footerLine)
             if (s0.footerMode == "NOTE") {
-                if (hasFooterNote) drawFittedText(c, "备注: $footerNoteText", leftMargin, baseY + s(58f), text, (rightEdge - leftMargin), Paint.Align.LEFT, 0.78f)
+                if (hasFooterNote) drawFittedText(c, "备注: $footerNoteText", leftMargin, plan.footerNoteY, text, rightEdge - leftMargin)
             } else if (hasFooterBarcode) {
-                val bottomSafeForFooter = (h - s(56f)).toFloat()
-                val footerAreaTop = baseY + if (excerptMenu) s(28f) else s(18f)
-                val footerAreaH = (bottomSafeForFooter - footerAreaTop - s(8f)).coerceAtLeast(s(56f))
-                val qrSize = if (excerptMenu) {
-                    val minQr = maxOf(72f, s(64f))
-                    val maxQr = minOf(184f, w * 0.145f, footerAreaH * 0.9f).coerceAtLeast(minQr)
-                    minOf(maxQr, footerAreaH * 0.82f).coerceAtLeast(minQr).toInt()
-                } else {
-                    s(168f).toInt().coerceAtLeast(120)
-                }
-                val qr = buildQrBitmap(barcodeSeed, qrSize)
+                val qr = buildQrBitmap(barcodeSeed, plan.qrSize)
                 if (qr != null) {
-                    if (excerptMenu) {
-                        val gap = maxOf(s(24f), w * 0.018f)
-                        val maxGroupW = (rightEdge - leftMargin).coerceAtLeast(s(260f))
-                        val availableDecorW = (maxGroupW - qr.width - gap).coerceAtLeast(w * 0.32f)
-                        val minDecorW = minOf(availableDecorW, maxOf(s(180f), w * 0.42f))
-                        val decorW = minOf(availableDecorW, w * 0.62f).coerceAtLeast(minDecorW)
-                        val groupW = qr.width + gap + decorW
-                        val groupX = ((w - groupW) / 2f).coerceAtLeast(leftMargin)
-                        val decorH = minOf(footerAreaH * 0.78f, qr.height * 1.02f, 152f)
-                            .coerceAtLeast(maxOf(s(46f), minOf(footerAreaH * 0.52f, 68f)))
-                        val decorX = groupX + qr.width + gap
-                        val blockH = maxOf(qr.height.toFloat(), decorH)
-                        val blockTop = footerAreaTop
-                        val qrY = blockTop + ((blockH - qr.height) / 2f).coerceAtLeast(0f)
-                        val decorY = blockTop + ((blockH - decorH) / 2f).coerceAtLeast(0f)
-                        c.drawBitmap(qr, groupX, qrY, null)
-                        drawBarcodeDecor(c, decorX, decorY, decorW, decorH, barcodeSeed, s0.barcodeWidthScale, s0.barcodeGapMode, black)
-                    } else {
-                        val qrX = s(60f)
-                        val qrY = baseY + s(18f)
-                        c.drawBitmap(qr, qrX, qrY, null)
-                        val decorX = qrX + qr.width + s(24f)
-                        val decorY = qrY + s(10f)
-                        val decorW = (w - decorX - s(60f)).coerceAtLeast(s(220f))
-                        val decorH = (qr.height - s(20f)).toFloat().coerceAtLeast(s(60f))
-                        drawBarcodeDecor(c, decorX, decorY, decorW, decorH, barcodeSeed, s0.barcodeWidthScale, s0.barcodeGapMode, black)
-                        val textY = qrY + qr.height + s(34f)
-                        if (hasFooterNote) drawFittedText(c, footerNoteText, qrX, textY, mono, (rightEdge - qrX), Paint.Align.LEFT, 0.78f)
-                    }
-                } else {
-                    if (hasFooterNote) drawFittedText(c, "二维码生成失败，备注: $footerNoteText", leftMargin, baseY + s(58f), text, (rightEdge - leftMargin), Paint.Align.LEFT, 0.78f)
-                }
+                    val gap = maxOf(s(24f), if (excerptMenu) w * .018f else 0f)
+                    val available = (rightEdge - leftMargin - qr.width - gap).coerceAtLeast(1f)
+                    val decorW = if (excerptMenu) minOf(available, w * .62f) else available
+                    val groupX = if (excerptMenu) (w - qr.width - gap - decorW) / 2 else leftMargin
+                    val decorH = if (excerptMenu) minOf(qr.height.toFloat(), 152f) else maxOf(s(60f), qr.height - s(20f))
+                    c.drawBitmap(qr, groupX, plan.footerTop, null)
+                    drawBarcodeDecor(c, groupX + qr.width + gap, plan.footerTop + (qr.height - decorH) / 2,
+                        decorW, decorH, barcodeSeed, s0.barcodeWidthScale, s0.barcodeGapMode, black)
+                    if (hasFooterNote && !hasExcerptMenuBarcodeFooter)
+                        drawFittedText(c, footerNoteText, leftMargin, plan.footerNoteY, mono, rightEdge - leftMargin)
+                    qr.recycle()
+                } else drawFittedText(c, "二维码生成失败", leftMargin, plan.footerTop - text.ascent(), text, rightEdge - leftMargin)
             }
         }
 

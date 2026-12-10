@@ -9,10 +9,4 @@ internal object StatisticsLayoutPolicy {
     fun chartFraction(value: Long, axisMaximum: Float): Float =
         (value / axisMaximum.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
-    /** Keep existing 1–5-book output; larger lists must fit instead of hitting the old 52% floor. */
-    fun scale(contentHeight: Float, outputHeight: Int, bookCount: Int, fixedFooterHeight: Float): Float {
-        val fit = (outputHeight - 40f) / contentHeight
-        return if (bookCount <= DEFAULT_TOP_N) fit.coerceIn(.52f, 1f)
-        else ((outputHeight - 40f - fixedFooterHeight) / contentHeight).coerceIn(.001f, 1f)
-    }
 }

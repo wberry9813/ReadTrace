@@ -85,6 +85,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var serialCustomInput: EditText
     private lateinit var customWallpaperWidthInput: EditText
     private lateinit var customWallpaperHeightInput: EditText
+    private lateinit var customDeviceNameInput: EditText
+    private lateinit var receiptTopSpaceInput: EditText
+    private lateinit var receiptLineSpacingInput: EditText
+    private lateinit var receiptBookSpacingInput: EditText
     private lateinit var noteInput: EditText
     private lateinit var weekStartText: TextView
     private lateinit var weekEndText: TextView
@@ -304,7 +308,11 @@ class MainActivity : ComponentActivity() {
         val bodyFont: String,
         val collageCount: Int = com.dmer.neoreaderrecords.collage.CoverCollagePolicy.DEFAULT_COUNT,
         val collageMinAreaPercent: Int = com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MIN,
-        val collageMaxAreaPercent: Int = com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX
+        val collageMaxAreaPercent: Int = com.dmer.neoreaderrecords.collage.CollageAreaLimits.DEFAULT_MAX,
+        val customDeviceName: String = "",
+        val receiptTopSpacePercent: Int = 0,
+        val receiptLineSpacingPercent: Int = 100,
+        val receiptBookSpacingPercent: Int = 100
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -673,7 +681,7 @@ class MainActivity : ComponentActivity() {
 
     private fun wallpaperSizeDisplayText(settings: Settings): String {
         return if (settings.booxDevicePreset == BooxDevicePresets.CUSTOM_KEY) {
-            "自定义 ${settings.customWallpaperWidth}x${settings.customWallpaperHeight}"
+            "${ReceiptLayoutOptions.deviceLabel(settings.customDeviceName)} ${settings.customWallpaperWidth}x${settings.customWallpaperHeight}"
         } else {
             BooxDevicePresets.byKey(settings.booxDevicePreset).displayText()
         }
@@ -971,6 +979,11 @@ class MainActivity : ComponentActivity() {
         serialNumberSizeInput = makeInput((prefs.getFloat("serial_number_size", 46f)).toInt().toString())
         customWallpaperWidthInput = makeInput(prefs.getInt("custom_wallpaper_width", BooxDevicePresets.byKey(defaultBooxDevicePreset).widthPx).coerceIn(300, 4000).toString())
         customWallpaperHeightInput = makeInput(prefs.getInt("custom_wallpaper_height", BooxDevicePresets.byKey(defaultBooxDevicePreset).heightPx).coerceIn(300, 4000).toString())
+        customDeviceNameInput = makeInput(prefs.getString(ReceiptLayoutOptions.DEVICE_NAME_KEY, "") ?: "")
+        val receiptLayout = ReceiptLayoutOptions.read(prefs)
+        receiptTopSpaceInput = makeInput(receiptLayout.topSpacePercent.toString())
+        receiptLineSpacingInput = makeInput(receiptLayout.lineSpacingPercent.toString())
+        receiptBookSpacingInput = makeInput(receiptLayout.bookSpacingPercent.toString())
         noteInput = makeInput(prefs.getString("note_text", "") ?: "")
         yAxisMaxInput = makeInput(prefs.getInt("y_axis_fixed_max_minutes", 300).toString())
         autoDailyTimeInput = makeInput(prefs.getString(AutoRefreshConfig.KEY_DAILY_TIME, "22:30") ?: "22:30")
@@ -988,6 +1001,9 @@ class MainActivity : ComponentActivity() {
         addHint("说明：首次会根据本机型号自动匹配；匹配不到时默认 Leaf5。这个选项会影响预览和生成壁纸的图片分辨率。")
         val customWidthRow = bindEditRow("自定义宽度(px)", customWallpaperWidthInput, numericOnly = true, maxDigits = 4)
         val customHeightRow = bindEditRow("自定义高度(px)", customWallpaperHeightInput, numericOnly = true, maxDigits = 4)
+        val customNameRow = bindEditRow("设备显示名称（可选）", customDeviceNameInput, maxDigits = 80)
+        customDeviceNameInput.setSingleLine(true)
+        addHint("显示在小票的设备一行；最多40个字，留空显示自定义。")
         addHint("说明：只有选择“自定义分辨率”时生效。请填写最终壁纸图片的宽和高，例如 P6 Pro 竖屏常用 824 x 1648。")
         pageRoot = wallpaperRoot
         val contentSection = addSectionTitle("内容与模板")
@@ -1111,6 +1127,12 @@ class MainActivity : ComponentActivity() {
         val titleSizeSlider = bindSlider("标题字号", titleSizeInput, 24, 120)
         val bodySizeSlider = bindSlider("正文字号基准", bodySizeInput, 18, 60)
         addHint("说明：字号会影响整张壁纸能放下多少内容；书多时建议调小。")
+        val receiptTopRow = bindSlider("顶部留白（图片高度%）", receiptTopSpaceInput, 0, 50)
+        addHint("0～50%，默认0为原有顶部留白。增加后为内容预留的高度会减少，长书单会自动缩放。仅影响统计小票。")
+        val receiptLineRow = bindSlider("文字行距（%）", receiptLineSpacingInput, 75, 200)
+        addHint("默认100%，可调75～200%；大字号仍保留最小安全行距，摘录不依赖条码也能调整。")
+        val receiptBookRow = bindSlider("书籍间距（%）", receiptBookSpacingInput, 0, 200)
+        addHint("默认100%，可调0～200%；控制两本书之间的额外留白，与摘录内部行距独立。")
         val serialSegment = bindSegmented("单号数字模式", serialModeGroup, serialOptions, isVertical = false)
         val serialCustomRow = bindEditRow("自定义数字", serialCustomInput, numericOnly = true, maxDigits = 12)
         val serialSizeSlider = bindSlider("单号数字字号", serialNumberSizeInput, 24, 140)
@@ -1442,7 +1464,7 @@ class MainActivity : ComponentActivity() {
             visible(topNSlider, policy.statistics)
             visible(minDurationSlider, policy.neoDuration)
             visible(typographySection, policy.fonts)
-            listOf(titleRow, titleSizeSlider, bodySizeSlider, serialSegment, serialSizeSlider).forEach { visible(it, policy.statistics) }
+            listOf(titleRow, titleSizeSlider, bodySizeSlider, receiptTopRow, receiptLineRow, receiptBookRow, serialSegment, serialSizeSlider).forEach { visible(it, policy.statistics) }
             visible(serialCustomRow, policy.statistics && serialModeGroup.checkedRadioButtonId == 2013)
             visible(progressStatusRow, policy.bookDisplay)
             visible(progressSegment, policy.bookDisplay && showProgressStatusCheck.isChecked)
@@ -1462,6 +1484,7 @@ class MainActivity : ComponentActivity() {
             val customSize = booxPresetKeyByRadioId(booxDevicePresetGroup.checkedRadioButtonId) == BooxDevicePresets.CUSTOM_KEY
             visible(customWidthRow, customSize)
             visible(customHeightRow, customSize)
+            visible(customNameRow, customSize)
             val auto = autoRefreshCheck.isChecked
             listOf(autoModeSegment, autoModeHintText, autoStateText).forEach { visible(it, auto) }
             visible(autoDailyRow, auto && autoModeGroup.checkedRadioButtonId == 8001)
@@ -1595,7 +1618,7 @@ class MainActivity : ComponentActivity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        listOf(collageCountInput, collageMinAreaInput, collageMaxAreaInput).forEach { input -> input.addTextChangedListener(object : TextWatcher {
+        listOf(collageCountInput, collageMinAreaInput, collageMaxAreaInput, customDeviceNameInput, receiptTopSpaceInput, receiptLineSpacingInput, receiptBookSpacingInput).forEach { input -> input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (!isInitializingUi) applySettingsPreview()
@@ -3165,7 +3188,11 @@ class MainActivity : ComponentActivity() {
         }
         val titleFont = fontSpec(titleFontSpinner.selectedItem?.toString() ?: "SERIF_BOLD")
         val bodyFont = fontSpec(bodyFontSpinner.selectedItem?.toString() ?: "MONO")
-        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont, collageCount, collageLimits.minPercent, collageLimits.maxPercent)
+        val receiptLayout = ReceiptLayoutOptions.from(
+            receiptTopSpaceInput.text.toString().toIntOrNull() ?: 0,
+            receiptLineSpacingInput.text.toString().toIntOrNull() ?: 100,
+            receiptBookSpacingInput.text.toString().toIntOrNull() ?: 100)
+        return Settings(includeUnread, showChart, showProgressStatus, showAuthor, showBookDuration, minDurationMinutes, topN, weekStart, weekEnd, periodMode, readingFilterMode, sourceMode, wallpaperMode, statsTemplate, calendarTemplate, calendarFeatureBookRule, calendarStackOrder, coverFitMode, progressMode, timeUnit, receiptTitle, receiptTitleSize, receiptBodySize, serialNumberMode, serialNumberCustom, serialNumberSize, booxDevicePreset, customWallpaperWidth, customWallpaperHeight, footerMode, barcodeWidthScale, barcodeGapMode, noteText, bookNoteMode, footerNoteSource, footerShowBookTitleCheck.isChecked, excerptSourceMode, chartStyleMode, showPeakLabel, yAxisMode, yAxisFixedMaxMinutes, titleFont, bodyFont, collageCount, collageLimits.minPercent, collageLimits.maxPercent, ReceiptLayoutOptions.deviceName(customDeviceNameInput.text.toString()), receiptLayout.topSpacePercent, receiptLayout.lineSpacingPercent, receiptLayout.bookSpacingPercent)
     }
 
     private fun saveSettings(settings: Settings) {
@@ -3203,6 +3230,10 @@ class MainActivity : ComponentActivity() {
             .putString("boox_device_preset", settings.booxDevicePreset)
             .putInt("custom_wallpaper_width", settings.customWallpaperWidth)
             .putInt("custom_wallpaper_height", settings.customWallpaperHeight)
+            .putString(ReceiptLayoutOptions.DEVICE_NAME_KEY, settings.customDeviceName)
+            .putInt(ReceiptLayoutOptions.TOP_KEY, settings.receiptTopSpacePercent)
+            .putInt(ReceiptLayoutOptions.LINE_KEY, settings.receiptLineSpacingPercent)
+            .putInt(ReceiptLayoutOptions.BOOK_KEY, settings.receiptBookSpacingPercent)
             .putString("footer_mode", settings.footerMode)
             .putFloat("barcode_width_scale", settings.barcodeWidthScale)
             .putString("barcode_gap_mode", settings.barcodeGapMode)

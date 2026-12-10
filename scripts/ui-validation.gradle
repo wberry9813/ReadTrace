@@ -1,15 +1,17 @@
 // Optional validation output locations. Normal builds retain their standard directories.
 def buildRoot = System.getenv('READTRACE_UI_BUILD_ROOT')
 def testTemp = System.getenv('READTRACE_UI_TEST_TMP')
+def androidJars = System.getenv('READTRACE_ROBOLECTRIC_JARS')
 if (buildRoot) {
     gradle.beforeProject { project ->
         project.layout.buildDirectory.set(new File(buildRoot, project.path.replace(':', '/').replaceAll('^/', '') ?: 'root'))
     }
 }
-if (testTemp) {
+if (testTemp || androidJars) {
     gradle.afterProject { project ->
         project.tasks.withType(Test).configureEach {
-            systemProperty 'java.io.tmpdir', testTemp
+            if (testTemp) systemProperty 'java.io.tmpdir', testTemp
+            if (androidJars) systemProperty 'robolectric.dependency.dir', androidJars
         }
     }
 }

@@ -301,4 +301,36 @@ class MainActivitySettingsTest {
         assertEquals("只写入发生变化的备注", ReadingDataStore.queryBookNote(context, listOf("NEO:note-fixture"))!!.note)
         controller.pause().stop().destroy()
     }
+
+    @Test fun receiptSpacingAndCustomDeviceNamePersistIndependentlyAndInvalidatePreview() {
+        var controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        assertEquals(0, a.settings().receiptTopSpacePercent)
+        assertEquals(100, a.settings().receiptLineSpacingPercent)
+        assertEquals(100, a.settings().receiptBookSpacingPercent)
+        val before = prefs.all.toMap()
+        for ((field, value) in listOf("receiptTopSpaceInput" to "25", "receiptLineSpacingInput" to "160",
+            "receiptBookSpacingInput" to "180", "customDeviceNameInput" to " 我的手机 ")) {
+            val method = MainActivity::class.java.getDeclaredMethod("previewConfigurationKey", MainActivity.Settings::class.java).apply { isAccessible = true }
+            val oldKey = method.invoke(a, a.settings())
+            a.field<EditText>(field).setText(value)
+            assertNotEquals(oldKey, method.invoke(a, a.settings()))
+        }
+        assertTrue(a.field<Boolean>("previewDirty"))
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        assertEquals(25, prefs.getInt(ReceiptLayoutOptions.TOP_KEY, -1))
+        assertEquals(160, prefs.getInt(ReceiptLayoutOptions.LINE_KEY, -1))
+        assertEquals(180, prefs.getInt(ReceiptLayoutOptions.BOOK_KEY, -1))
+        assertEquals("我的手机", prefs.getString(ReceiptLayoutOptions.DEVICE_NAME_KEY, ""))
+        val changed = setOf(ReceiptLayoutOptions.TOP_KEY, ReceiptLayoutOptions.LINE_KEY, ReceiptLayoutOptions.BOOK_KEY, ReceiptLayoutOptions.DEVICE_NAME_KEY)
+        before.filterKeys { it !in changed }.forEach { (key, value) -> assertEquals(key, value, prefs.all[key]) }
+        assertTrue(AutoWallpaperGenerator.koReaderSettingsKey(context).contains("topSpacePercent=25"))
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertEquals("我的手机", controller.get().settings().customDeviceName)
+        assertEquals(25, controller.get().settings().receiptTopSpacePercent)
+        assertEquals(160, controller.get().settings().receiptLineSpacingPercent)
+        assertEquals(180, controller.get().settings().receiptBookSpacingPercent)
+        controller.pause().stop().destroy()
+    }
 }
