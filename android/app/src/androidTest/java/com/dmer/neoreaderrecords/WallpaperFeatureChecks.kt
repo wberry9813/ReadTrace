@@ -76,7 +76,14 @@ internal object WallpaperFeatureChecks {
                     // The fixture deliberately exceeds its fixed 180-minute axis (600 minutes).
                     // A chart bar must not paint into the final book rows above the plot.
                     if (template != "EXCERPT_MENU") {
-                        val bookAreaY = bitmap.height * if (template == "RECEIPT") .78f else .61f
+                        val plan = ReceiptLayout.create(bitmap.width, bitmap.height, ReceiptLayoutOptions.read(prefs),
+                            prefs.getFloat("receipt_body_size", 34f), prefs.getFloat("receipt_title_size", 74f),
+                            prefs.getFloat("serial_number_size", 46f),
+                            WallpaperTypefaceLoader.resolve(context, prefs.getString("body_font", "MONO").orEmpty(), false),
+                            WallpaperTypefaceLoader.resolve(context, prefs.getString("title_font", "SERIF_BOLD").orEmpty(), true),
+                            (1..30).map { "这是第${it}本的备注，包含需要验证的第二行文字" }, template == "READING_MENU", 2,
+                            true, true, false, true, true, true, false, true)
+                        val bookAreaY = plan.rows.last().bottom + 15f * plan.scale
                         check(bitmap.getPixel(bitmap.width / 2, bookAreaY.toInt()) == Color.WHITE) { "Chart overlaps the last book rows" }
                     }
                     save("stats30-${template.lowercase(Locale.ROOT)}", bitmap)

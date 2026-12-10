@@ -262,6 +262,7 @@ class Ui108Instrumentation : Instrumentation() {
             screenshot("preview-stale")
             onUi { field<EditText>("titleInput").setText("我的阅读账单") }
             WallpaperFeatureChecks.run(targetContext, activity, artifacts, ::onUi, ::screenshot)
+            ReceiptFeatureChecks.run(this, activity, artifacts, ::onUi, ::screenshot)
             result.putString("result", "PASS: isolated settings retained; four types and sources; separate preview; stale state; scroll restoration; TopN30 and 30 notes; native statistics render; custom collage areas and pixel-identical default reset")
             result.putInt("screenshots", shots)
             File(artifacts, "result.txt").writeText(result.getString("result").orEmpty())
