@@ -190,6 +190,46 @@ class MainActivitySettingsTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun commonSettingsPrioritizeDeviceFontsAndRefreshAndKeepDiagnosticsBelow() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        a.click("nav:common")
+        val common = a.field<ScrollView>("commonScroll").getChildAt(0) as ViewGroup
+        val tags = (0 until common.childCount).map { common.getChildAt(it).tag }
+        assertEquals(listOf("section:设备与输出", "section:字体", "section:自动刷新"), tags.take(3))
+        val fonts = a.window.decorView.findViewWithTag<View>("section:字体")
+        assertTrue(fonts.all().contains(a.field<Spinner>("titleFontSpinner")))
+        assertTrue(fonts.all().contains(a.field<Spinner>("bodyFontSpinner")))
+        val diagnostics = a.window.decorView.findViewWithTag<View>("section:详细测试与诊断")
+        assertTrue(diagnostics.all().contains(a.field<TextView>("fontScanText")))
+        assertFalse(common.all().filterIsInstance<TextView>().any { it.text.toString() == "微信摘录策略" })
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun excerptPolicyFollowsWeReadWallpaperSourceAndPersistsAcrossSourceAndTypeChanges() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        val section = a.window.decorView.findViewWithTag<View>("section:微信读书")
+        assertTrue(a.field<View>("settingsPage").all().contains(section))
+        assertEquals(View.GONE, section.visibility)
+        a.field<RadioGroup>("sourceGroup").check(1004)
+        assertEquals(View.VISIBLE, section.visibility)
+        a.field<RadioGroup>("excerptSourceModeGroup").check(3223)
+        assertEquals("POPULAR_ONLY", prefs.getString("excerpt_source_mode", ""))
+        for (mode in listOf(1201, 1202, 1204, 1205)) {
+            a.field<RadioGroup>("wallpaperModeGroup").check(mode)
+            assertEquals(View.VISIBLE, section.visibility)
+        }
+        a.field<RadioGroup>("sourceGroup").check(1005)
+        assertEquals(View.VISIBLE, section.visibility)
+        a.field<RadioGroup>("sourceGroup").check(1006)
+        assertEquals(View.GONE, section.visibility)
+        a.field<RadioGroup>("sourceGroup").check(1004)
+        assertEquals("POPULAR_ONLY", a.settings().excerptSourceMode)
+        assertNull(a.field<android.graphics.Bitmap?>("previewBitmap"))
+        controller.pause().stop().destroy()
+    }
+
     @Test fun automaticCoverFallbackCanBeEditedWithoutSwitchingTheActiveMode() {
         prefs.edit().putString("wallpaper_mode", "AUTO_COVER").commit()
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()

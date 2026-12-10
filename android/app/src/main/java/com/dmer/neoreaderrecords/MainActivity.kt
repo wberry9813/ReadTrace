@@ -703,6 +703,7 @@ class MainActivity : ComponentActivity() {
         fun addSectionTitle(text: String, hint: String? = null): LinearLayout {
             ui.root = pageRoot
             root = ui.section(text, hint)
+            root.tag = "section:$text"
             ui.root = root
             sections[text] = root
             lastRow = null
@@ -1121,7 +1122,7 @@ class MainActivity : ComponentActivity() {
         val minDurationSlider = bindSlider("最小时长阈值（分钟，作用于“按阅读时长事件”）", minDurationInput, 0, 240)
         addHint("说明：小于这个时长的阅读事件会被忽略，可过滤误打开。")
 
-        val typographySection = addSectionTitle("排版与字体", "字体选择由统计与月历共用；账单字号只影响统计")
+        val typographySection = addSectionTitle("排版与字体", "本页调整小票字号与间距；统计和月历的字体在通用设置中统一选择")
         val titleRow = bindEditRow("账单标题", titleInput)
         addHint("说明：会显示在壁纸右上角，例如“阅读账单”或“留台单”。")
         val titleSizeSlider = bindSlider("标题字号", titleSizeInput, 24, 120)
@@ -1144,10 +1145,10 @@ class MainActivity : ComponentActivity() {
         addHint("说明：如果文石元数据里没有作者，会显示未知；关闭后可节省空间。")
         val bookDurationRow = bindToggle("显示每本书籍阅读时长", showBookDurationCheck)
         addHint("说明：打开后会在每本书的状态后追加“时长”；Neo 阅读器按本地阅读事件统计，微信读书按接口返回的阅读时长显示。")
-        val titleFontRow = bindSpinnerRow("标题字体（系统字体）", titleFontSpinner)
-        val bodyFontRow = bindSpinnerRow("正文字体（系统字体）", bodyFontSpinner)
         pageRoot = commonRoot
-        addSectionTitle("字体资源", "保留系统字体与自选字体目录")
+        addSectionTitle("字体", "统计与月历共用，保留系统字体与自选字体目录")
+        bindSpinnerRow("标题字体（系统字体）", titleFontSpinner)
+        bindSpinnerRow("正文字体（系统字体）", bodyFontSpinner)
         pickFontDirBtn = Button(this).apply {
             visibility = View.GONE
             setOnClickListener { pickFontTreeLauncher.launch(null) }
@@ -1219,7 +1220,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { BackgroundExecutionDiagnostics.show(this@MainActivity) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
 
-        addSectionTitle("微信读书", "配置 API Key，支持手动生成与解锁预热刷新")
+        addSectionTitle("微信读书账号", "配置 API Key，支持手动生成与解锁预热刷新")
         wereadApiKeyInput = makeInput(WeReadClient.loadApiKey(this))
         val wereadKeyRow = bindSecretEditRow("API Key", wereadApiKeyInput)
         val wereadStatsModeOptions = listOf(9001 to "本周\nweekly", 9002 to "本月\nmonthly", 9003 to "今年\nannually", 9004 to "总计\noverall")
@@ -1280,10 +1281,13 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 24) })
         addHint("当前书识别：微信读书封面按 /shelf/sync 中 readUpdateTime 最新的书籍判断，不是直接读取微信读书正在显示的前台页面。刚切换书籍时微信同步可能有延迟，通常下一次解锁或手动刷新后会更新。")
         addHint("说明：连接和最近封面会调用 /shelf/sync；统计壁纸会调用 /readdata/detail；封面会缓存到 App 私有目录。选择“数据来源=微信读书”后，手动预览/生成会立即联网；自动模式下不在熄屏时联网，而是在解锁后预热刷新，网络未恢复会短间隔重试，成功后覆盖保存到 Pictures/NeoReader/neoreader_wallpaper.png。Key 只保存在本机 App 配置中，日志只记录脱敏后的 Key。")
-        val excerptSourceSegment = bindSegmented("微信摘录策略", excerptSourceModeGroup, excerptSourceOptions, isVertical = true)
+        pageRoot = wallpaperRoot
+        val wereadWallpaperSection = addSectionTitle("微信读书", "选择微信读书或混合来源时，设置菜单摘录与自动备注的内容来源")
+        bindSegmented("微信摘录策略", excerptSourceModeGroup, excerptSourceOptions, isVertical = true)
         val excerptSourceHint = addHint("说明：仅我的内容=个人批注和个人划线；热门补充=个人内容为空时才用热门划线；只看热门=不显示个人内容；有啥显示啥=个人优先，其次热门。")
         renderWeReadState(WeReadClient.cachedState(this))
 
+        pageRoot = commonRoot
         addSectionTitle("壁纸保存与权限", "用于保存壁纸、导出诊断包和读取可见公共目录")
         val storagePermissionText = TextView(this).apply {
             text = storagePermissionSummary()
@@ -1388,14 +1392,17 @@ class MainActivity : ComponentActivity() {
         pageRoot = commonRoot
         val diagnosticsSection = addSectionTitle("详细测试与诊断", "保留全部读取、封面与账单测试入口")
         move(wereadStatsModeSegment, diagnosticsSection)
+        move(fontScanText, diagnosticsSection)
         val diagnosticLabels = setOf("KOReader 读取诊断（实验）", "读取统计测试", "缓存最近封面测试", "预览微信账单测试", "生成微信账单测试", "导出诊断包")
         originalCommonViews.filterIsInstance<Button>().filter { it.text.toString() in diagnosticLabels }.forEach { move(it, diagnosticsSection) }
         val dataSection = sections.getValue("阅读数据")
         originalCommonViews.filterIsInstance<Button>().filter { it.text.toString() in setOf("清理所有封面缓存", "管理阅读记录") }.forEach { move(it, dataSection) }
         originalCommonViews.filterIsInstance<TextView>().firstOrNull { it.text.startsWith("说明：可分页查看并删除") }?.let { move(it, dataSection) }
-        listOf("微信读书", "KOReader与来源说明", "自动刷新", "设备与输出", "壁纸保存与权限", "字体资源", "阅读数据", "详细测试与诊断", "版本与更新", "联系开发者").forEach { title ->
+        listOf("设备与输出", "字体", "自动刷新", "微信读书账号", "壁纸保存与权限", "阅读数据", "KOReader与来源说明", "详细测试与诊断", "版本与更新", "联系开发者").forEach { title ->
             sections[title]?.let { move(it, commonRoot) }
         }
+        (wereadWallpaperSection.parent as ViewGroup).removeView(wereadWallpaperSection)
+        wallpaperRoot.addView(wereadWallpaperSection, 1)
         descendants(commonRoot).filterIsInstance<Button>().filter { it.tag?.toString()?.startsWith("choice:") != true }.forEach { button ->
             InkTypography.apply(button, if (button is CheckBox) InkTypography.bodySp(compactUi) else 18f)
             button.isAllCaps = false
@@ -1434,6 +1441,7 @@ class MainActivity : ComponentActivity() {
             val source = when (sourceGroup.checkedRadioButtonId) { 1004 -> "WEREAD"; 1005 -> "MIXED"; 1006 -> "KOREADER"; else -> "DURATION" }
             val template = when (statsTemplateGroup.checkedRadioButtonId) { 1242 -> "EXCERPT_MENU"; 1243 -> "READING_MENU"; else -> "RECEIPT" }
             val policy = com.dmer.neoreaderrecords.ui.WallpaperUiPolicy.sections(mode, source, template, if (calendarTemplateGroup.checkedRadioButtonId == 1232) "ROUNDED_CARD" else "CLASSIC", editingCoverFallback)
+            visible(wereadWallpaperSection, source == "WEREAD" || source == "MIXED")
             (contentSection.getChildAt(1) as? TextView)?.text = when { policy.collage -> "封面收集"; policy.calendar -> "月历设置"; policy.cover -> "封面设置"; else -> "内容与模板" }
             (periodSegment.getChildAt(0) as? TextView)?.text = when { policy.collage -> "收集周期"; policy.calendar -> "显示范围"; else -> "统计周期" }
             (typographySection.getChildAt(1) as? TextView)?.text = if (policy.calendar) "字体" else "排版与字体"
@@ -1463,7 +1471,7 @@ class MainActivity : ComponentActivity() {
             visible(koreaderFilterSegment, policy.filters && koReader)
             visible(topNSlider, policy.statistics)
             visible(minDurationSlider, policy.neoDuration)
-            visible(typographySection, policy.fonts)
+            visible(typographySection, policy.statistics)
             listOf(titleRow, titleSizeSlider, bodySizeSlider, receiptTopRow, receiptLineRow, receiptBookRow, serialSegment, serialSizeSlider).forEach { visible(it, policy.statistics) }
             visible(serialCustomRow, policy.statistics && serialModeGroup.checkedRadioButtonId == 2013)
             visible(progressStatusRow, policy.bookDisplay)
