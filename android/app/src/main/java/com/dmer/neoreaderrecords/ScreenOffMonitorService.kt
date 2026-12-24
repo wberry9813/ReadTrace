@@ -44,11 +44,11 @@ class ScreenOffMonitorService : Service() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 AutoRefreshLog.i(this@ScreenOffMonitorService, "ScreenOffMonitorService receiver action=${intent?.action}")
                 if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                    AutoRefreshWorker.enqueue(this@ScreenOffMonitorService, "screen_off")
+                    Poke6Refresh.dispatch(this@ScreenOffMonitorService, "screen_off")
                 } else if (intent?.action == Intent.ACTION_SCREEN_ON) {
-                    AutoRefreshWorker.enqueue(this@ScreenOffMonitorService, "screen_on_prewarm")
+                    Poke6Refresh.dispatch(this@ScreenOffMonitorService, "screen_on_prewarm")
                 } else if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                    AutoRefreshWorker.enqueue(this@ScreenOffMonitorService, "user_present_prewarm")
+                    Poke6Refresh.dispatch(this@ScreenOffMonitorService, "user_present_prewarm")
                 }
             }
         }
@@ -73,7 +73,7 @@ class ScreenOffMonitorService : Service() {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 super.onChange(selfChange, uri)
                 AutoRefreshLog.i(this@ScreenOffMonitorService, "ScreenOffMonitorService content_changed uri=$uri")
-                AutoRefreshWorker.enqueue(this@ScreenOffMonitorService, "book_content_changed")
+                Poke6Refresh.dispatch(this@ScreenOffMonitorService, "book_content_changed")
             }
         }
         runCatching {

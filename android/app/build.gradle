@@ -12,8 +12,8 @@ android {
         applicationId "com.dmer.neoreaderrecords"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 114
-        versionName "1.0.8"
+        versionCode 115
+        versionName "1.0.8-test.1"
         testInstrumentationRunner "com.dmer.neoreaderrecords.Ui108Instrumentation"
         resConfigs "en", "zh-rCN", "zh-rTW"
     }

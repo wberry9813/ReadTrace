@@ -11,7 +11,8 @@ import java.util.TimeZone
 internal object DailyAlarmPolicy {
     fun unavailable(context: Context): String? = runCatching {
         when {
-            Build.VERSION.SDK_INT >= 28 && (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isBackgroundRestricted ->
+            Build.VERSION.SDK_INT >= 28 && (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isBackgroundRestricted &&
+                !(Poke6Refresh.active() && Poke6Refresh.exempt(context)) ->
                 "后台运行受限，请检查后台与定时权限。"
             Build.VERSION.SDK_INT >= 31 && !(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms() ->
                 "系统未允许精确定时，请将应用电池用量设为无限制；仍不可用时请使用熄屏模式。"

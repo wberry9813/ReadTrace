@@ -17,6 +17,7 @@ class AutoRefreshWorker(context: Context, params: WorkerParameters) : Worker(con
     override fun doWork(): Result {
         AutoRefreshLog.i(applicationContext, "Worker.doWork start")
         val reason = inputData.getString("reason") ?: "unknown"
+        Poke6Refresh.trace(applicationContext, "worker start id=$id attempt=$runAttemptCount reason=$reason")
         return when (AutoRefreshRunner.run(applicationContext, reason, "Worker", { isStopped })) {
             AutoRefreshRunner.Outcome.SUCCESS -> Result.success()
             AutoRefreshRunner.Outcome.RETRY -> Result.retry()
@@ -28,18 +29,27 @@ class AutoRefreshWorker(context: Context, params: WorkerParameters) : Worker(con
             runCatching {
                 val req = OneTimeWorkRequestBuilder<AutoRefreshWorker>()
                     .setInputData(androidx.work.Data.Builder().putString("reason", reason).build())
-                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .apply { if (!Poke6Refresh.active()) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
                             .build()
                     )
                     .build()
-                WorkManager.getInstance(context).enqueueUniqueWork(
+                Poke6Refresh.trace(context, "worker submit id=${req.id} reason=$reason")
+                val operation = WorkManager.getInstance(context).enqueueUniqueWork(
                     "neoreader_auto_refresh",
                     ExistingWorkPolicy.REPLACE,
                     req
                 )
+                if (Poke6Refresh.active()) {
+                    val app = context.applicationContext
+                    operation.result.addListener({
+                        runCatching { operation.result.get() }
+                            .onSuccess { AutoRefreshLog.i(app, "Poke6 enqueued id=${req.id}") }
+                            .onFailure { AutoRefreshLog.e(app, "Poke6 enqueue failed id=${req.id}", it) }
+                    }, androidx.core.content.ContextCompat.getMainExecutor(app))
+                }
                 AutoRefreshLog.i(context, "Worker enqueue submitted reason=$reason")
             }.onFailure {
                 AutoRefreshLog.e(context, "Worker enqueue failed reason=$reason", it)

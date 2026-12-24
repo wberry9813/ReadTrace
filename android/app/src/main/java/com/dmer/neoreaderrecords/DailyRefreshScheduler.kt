@@ -40,6 +40,7 @@ internal object DailyRefreshScheduler {
         cancel(context)
         if (!active(context)) return
         val p = prefs(context)
+        Poke6Refresh.trace(context, "daily attempt time=${AutoRefreshConfig.dailyTime(context)}")
         val blocked = DailyAlarmPolicy.unavailable(context)
         if (blocked != null) {
             p.edit().putString(STATE, "blocked").putString(DETAIL, blocked).apply()

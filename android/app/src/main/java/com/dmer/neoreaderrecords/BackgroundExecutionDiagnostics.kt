@@ -28,6 +28,9 @@ internal object BackgroundExecutionDiagnostics {
                 (activity.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
         }.getOrNull()
         val message = buildString {
+            if (Poke6Refresh.active()) {
+                appendLine("Poke6 兼容测试已启用。电池优化已豁免时，即使后台受限也会尝试申请定时，系统仍可能延迟或拦截。")
+            }
             appendLine(when (restricted) {
                 true -> "后台运行：受限，系统可能拒绝定时或后台任务。"
                 false -> "后台运行：未检测到 Android 后台限制。"
