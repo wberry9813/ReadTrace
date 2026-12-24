@@ -17,7 +17,7 @@ internal object Poke6Refresh {
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
 
     fun trace(context: Context, event: String) {
-        if (!active()) return
+        if (Build.VERSION.SDK_INT < 28 || !active()) return
         val restricted = runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isBackgroundRestricted }.getOrNull()
         AutoRefreshLog.i(context, "Poke6 $event restricted=$restricted batteryExempt=${runCatching { exempt(context) }.getOrNull()}")
     }
